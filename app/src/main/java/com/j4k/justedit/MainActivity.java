@@ -37,6 +37,10 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -98,6 +102,10 @@ public class MainActivity extends Activity {
     private FrameLayout editorFrame;
     private LinearLayout searchBar;
     private LinearLayout bottomBar;
+    private ImageButton runButton; // HTML only, hidden for other languages
+    private LinearLayout previewOverlay;
+    private TextView previewTitle;
+    private WebView previewWeb;
     private TextView titleView;
     private TextView subtitleView;
     private EditText findInput;
@@ -201,11 +209,27 @@ public class MainActivity extends Activity {
             }
         }
         docs.clear();
+        if (previewWeb != null) {
+            try {
+                previewWeb.destroy();
+            } catch (Throwable ignored) {
+            }
+            previewWeb = null;
+        }
         super.onDestroy();
     }
 
     @Override
     public void onBackPressed() {
+        if (previewOverlay != null
+                && previewOverlay.getVisibility() == View.VISIBLE) {
+            if (previewWeb != null && previewWeb.canGoBack()) {
+                previewWeb.goBack();
+            } else {
+                closeHtmlPreview();
+            }
+            return;
+        }
         if (currentPanel != null) {
             if (panelBackOverride != null) {
                 Runnable back = panelBackOverride;
@@ -249,6 +273,12 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_F:
                     showSearch();
                     return true;
+                case KeyEvent.KEYCODE_R:
+                    if (isHtml(active)) {
+                        runHtml();
+                        return true;
+                    }
+                    break;
                 case KeyEvent.KEYCODE_Z:
                     if (active != null) active.editor.undo();
                     return true;
@@ -470,12 +500,14 @@ public class MainActivity extends Activity {
         buildBottomBar(main);
         buildDrawer();
         buildPanelOverlay();
+        buildHtmlPreview();
         setContentView(root);
     }
 
     /**
      * The one and only bottom navigation bar: undo, redo, divider,
-     * scrollable symbol chips, search, save. No stacked mini/status bars;
+     * scrollable symbol chips, Run (HTML only), search, save. No stacked
+     * mini/status bars;
      * status lives in the top subtitle.
      */
     private void buildBottomBar(LinearLayout main) {
@@ -531,6 +563,13 @@ public class MainActivity extends Activity {
         bottomBar.addView(scroll, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
+        // Run appears only when the active language is HTML (.html/.htm/
+        // .xhtml file, or HTML picked manually in Syntax). updateStatus()
+        // owns its visibility; it starts hidden.
+        runButton = iconButton(R.drawable.ic_play, "Run HTML", "accent",
+                v -> runHtml());
+        runButton.setVisibility(View.GONE);
+        bottomBar.addView(runButton);
         bottomBar.addView(iconButton(R.drawable.ic_search, "Search", "text",
                 v -> showSearch()));
         bottomBar.addView(iconButton(R.drawable.ic_save, "Save", "accent",
@@ -1276,7 +1315,11 @@ public class MainActivity extends Activity {
         if (active == null) {
             subtitleView.setText("");
             titleView.setText("JustEdit");
+            if (runButton != null) runButton.setVisibility(View.GONE);
             return;
+        }
+        if (runButton != null) {
+            runButton.setVisibility(isHtml(active) ? View.VISIBLE : View.GONE);
         }
         titleView.setText(active.name);
         int line = 1;
@@ -2541,6 +2584,128 @@ public class MainActivity extends Activity {
     }
 
 
+
+    // ------------------------------------------------------------------
+    // HTML Run: full-screen WebView preview of the editor's current
+    // content (unsaved changes included - what you see is what runs).
+    // ------------------------------------------------------------------
+
+    private boolean isHtml(Document doc) {
+        return doc != null && !doc.hexPreview
+                && "html".equals(doc.languageId);
+    }
+
+    private void buildHtmlPreview() {
+        previewOverlay = new LinearLayout(this);
+        previewOverlay.setOrientation(LinearLayout.VERTICAL);
+        previewOverlay.setVisibility(View.GONE);
+        previewOverlay.setBackgroundColor(theme.bg);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), 0, dp(4), 0);
+        header.setBackgroundColor(theme.surface);
+        header.setTag("panelHeader");
+        themedSurfaces.add(header);
+        header.addView(iconButton(R.drawable.ic_back, "Back to editor",
+                "text", v -> closeHtmlPreview()));
+        previewTitle = label("", 18, "text");
+        previewTitle.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        previewTitle.setSingleLine(true);
+        previewTitle.setEllipsize(TextUtils.TruncateAt.END);
+        previewTitle.setGravity(Gravity.CENTER_VERTICAL);
+        previewTitle.setPadding(dp(2), 0, dp(8), 0);
+        header.addView(previewTitle, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        header.addView(iconButton(R.drawable.ic_refresh, "Run again",
+                "accent", v -> loadHtmlPreview()));
+        previewOverlay.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+
+        previewWeb = new WebView(this);
+        previewWeb.setBackgroundColor(theme.bg);
+        WebSettings web = previewWeb.getSettings();
+        web.setJavaScriptEnabled(true);
+        web.setDomStorageEnabled(true);
+        web.setLoadWithOverviewMode(true);
+        web.setUseWideViewPort(true);
+        web.setBuiltInZoomControls(true);
+        web.setDisplayZoomControls(false);
+        // The page is the user's own code. Local-file access stays off
+        // (no file:// reads from page script); online resources the page
+        // itself references (CDN CSS/JS/images) load normally.
+        web.setAllowFileAccess(false);
+        web.setAllowContentAccess(false);
+        previewWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view,
+                    WebResourceRequest request) {
+                String scheme = request.getUrl().getScheme();
+                if ("http".equals(scheme) || "https".equals(scheme)
+                        || "data".equals(scheme) || "about".equals(scheme)
+                        || "blob".equals(scheme)) {
+                    return false; // stay in the preview
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            request.getUrl()));
+                } catch (Throwable t) {
+                    toast("No app can open that link");
+                }
+                return true;
+            }
+        });
+        previewOverlay.addView(previewWeb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(previewOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void runHtml() {
+        if (!isHtml(active)) return;
+        previewTitle.setText(active.name);
+        previewOverlay.setBackgroundColor(theme.bg);
+        previewOverlay.setVisibility(View.VISIBLE);
+        previewOverlay.bringToFront();
+        loadHtmlPreview();
+    }
+
+    /** (Re)run the current editor content, saved or not. */
+    private void loadHtmlPreview() {
+        if (!isHtml(active) || previewWeb == null) return;
+        String html;
+        try {
+            html = active.editor.getText().toString();
+        } catch (Throwable t) {
+            toast("Could not read the current file");
+            return;
+        }
+        // Best-effort base for relative resources when the file has a
+        // real file:// path; SAF content:// files have no usable base,
+        // so inline and online (https) resources are the reliable path.
+        String base = null;
+        if (active.uri != null && "file".equals(active.uri.getScheme())) {
+            String path = active.uri.getPath();
+            int slash = path == null ? -1 : path.lastIndexOf('/');
+            if (slash > 0) base = "file://" + path.substring(0, slash + 1);
+        }
+        previewWeb.loadDataWithBaseURL(base, html, "text/html", "UTF-8",
+                null);
+    }
+
+    private void closeHtmlPreview() {
+        if (previewWeb != null) {
+            previewWeb.stopLoading();
+            previewWeb.loadUrl("about:blank");
+            previewWeb.clearHistory();
+        }
+        previewOverlay.setVisibility(View.GONE);
+        if (active != null) active.editor.requestFocus();
+    }
+
     // ------------------------------------------------------------------
     // Full-screen panels: Settings, About, Help, Storage Manager,
     // File Station, Properties. Own container, never floating dialogs.
@@ -2964,7 +3129,7 @@ public class MainActivity extends Activity {
             LinearLayout editing = panelCard();
             panelInfoRow(editing, R.drawable.ic_code, "Keyboard shortcuts",
                     "Ctrl+S save, Ctrl+O open, Ctrl+N new tab, Ctrl+F find, "
-                            + "Ctrl+Z undo, Ctrl+Y redo.");
+                            + "Ctrl+Z undo, Ctrl+Y redo, Ctrl+R run HTML.");
             panelInfoRow(editing, R.drawable.ic_search, "Search & replace",
                     "Case-sensitive and regex options in the search bar. "
                             + "Checkmarks in the tools menu show the real "

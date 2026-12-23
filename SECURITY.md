@@ -6,9 +6,12 @@ JustEdit is a text and code editor that works fully offline.
   The app never requests all-files access and only sees files and
   folders the user explicitly picks.
 - The app contains no ads and includes
-  no analytics or tracking SDKs. Its only network use is the
-  optional GitHub update check (Settings > Updates), which sends
-  no file contents or personal data.
+  no analytics or tracking SDKs. Network use is only the optional
+  GitHub update check (Settings > Updates), which sends no file
+  contents or personal data, and the HTML Run preview loading
+  online resources the previewed page itself references. The
+  preview WebView has local-file and content access disabled, so
+  page script cannot read device files.
 - Drafts, recent-file lists, settings, and crash logs are stored in
   app-private storage. Android backup is disabled for the app.
 - Binary files are never edited as text; they open as a read-only hex

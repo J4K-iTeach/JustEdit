@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/J4K-iTeach/JustEdit/main/docs/justedit-logo.svg" width="120" alt="JustEdit Code Slash logo"></p>
 
-## JustEdit V0.3.2 — Just edit. Fast, accurate, full-featured.
+## JustEdit V0.3.3 — Just edit. Fast, accurate, full-featured.
 
 A lightweight code editor for Android with 26-language syntax
 highlighting, multiple tabs, a built-in File Station, regex search
@@ -17,21 +17,22 @@ works fully offline. **Powered by J4K iTeach, Inc.**
 
 ### What's new
 
-- **Premium icons, not hand-drawn**: every UI icon is now Google's
-  official **Material Symbols Rounded** set (browsed and fetched
-  from fonts.google.com/icons, Apache License 2.0), weight 500 -
-  the same premium rounded style as Google's own apps. Real gear
-  for Settings, real folder/file/save/search glyphs, proper
-  back arrow, cloud backup/restore, and more, all optically
-  consistent at every size
-- **Update button hidden until it matters**: the download banner
-  at the very bottom of the left menu now stays completely hidden
-  and only appears when a newer GitHub release actually exists.
-  No new release, no button. The check runs at most once an hour
-  (and when you open the menu), can be turned off in
-  Settings → Updates, and sends no file or personal data
-- Panel headers (back arrow + title on one centered line) and the
-  About version line fixes from V0.3.1 remain
+- **HTML Run button**: when the active file's language is HTML
+  (`.html`, `.htm`, or `.xhtml`, or HTML picked manually in Syntax),
+  a violet **Run** (play) button appears in the bottom bar, beside
+  Search and Save. For every other language it stays hidden - the
+  bottom bar does not change at all
+- Tap Run for a **full-screen live preview** of the code exactly as
+  it is in the editor, unsaved changes included. JavaScript runs,
+  inline CSS/JS and online resources the page references (CDN
+  scripts, styles, images) load, pinch zoom works, links stay in
+  the preview, and the refresh icon in the preview header runs your
+  latest edits again. Back returns to the editor. Ctrl+R also runs
+- The preview cannot read other files on your device: local-file
+  access is disabled in the preview, so page script stays in its
+  own page
+- Premium Material Symbols icons and the hidden-until-a-new-release
+  update download button from V0.3.2 remain
 
 ### Editor highlights
 
@@ -50,8 +51,9 @@ works fully offline. **Powered by J4K iTeach, Inc.**
 - Any file size opens: full editing up to 50 MB, Huge File Mode
   streaming viewer above that. Only device storage limits size.
   Huge mode is read-only; editing huge files is planned later
-- The optional update check is the app's only network use; turn it
-  off anytime in Settings → Updates
+- Network use is only the optional update check (turn it off
+  anytime in Settings → Updates) and online resources an HTML
+  page loads when you tap Run
 - Permanently signed with the JustEdit release key; the keystore is
   kept private and is never committed to this repository
 - Source, issues, and documentation:

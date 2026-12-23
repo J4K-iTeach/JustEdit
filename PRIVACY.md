@@ -3,11 +3,14 @@
 JustEdit does not collect, transmit, or share any personal data.
 
 - No accounts, no ads, no analytics, no trackers.
-- Editing works fully offline. The only network use is the optional
+- Editing works fully offline. Network use is only (1) the optional
   update check: JustEdit asks GitHub whether a newer release exists
-  (at most once an hour, or when you tap Check now). It sends no
-  file contents and no personal data, and you can turn it off in
-  Settings → Updates.
+  (at most once an hour, or when you tap Check now), sending no file
+  contents and no personal data, turn-off-able in Settings → Updates;
+  and (2) when you tap Run on an HTML file, the preview loads any
+  online resources that page itself references (for example CDN
+  scripts, styles, or images), exactly as a browser would. The HTML
+  preview cannot read other files on your device.
 - Files you open stay on your device. JustEdit only accesses files you
   pick through the system file picker or open from another app.
 - Recent-file names, pinned files, settings, unsaved drafts, and crash

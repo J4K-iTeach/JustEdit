@@ -59,6 +59,7 @@ ICONS = {
     "ic_palette": ["palette"],
     "ic_paste": ["content_paste"],
     "ic_pin": ["push_pin"],
+    "ic_play": ["play_arrow"],
     "ic_plus": ["add"],
     "ic_properties": ["list_alt", "list"],
     "ic_recent": ["history"],
