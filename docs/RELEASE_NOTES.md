@@ -7,7 +7,7 @@ offline. **Powered by J4K iTeach, Inc.**
 
 ### Download
 
-- **`JustEdit.apk`** — one universal APK, about 2.9 MB
+- **`JustEdit.apk`** — one universal APK, about 3 MB
 - Requires **Android 8.0 (API 26)** or higher
 - Installs over V0.1.0 with the same signature; no uninstall needed
 

@@ -6,7 +6,7 @@
 
 [![Version](https://img.shields.io/badge/version-V0.1.1-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-14102E)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
-[![APK size](https://img.shields.io/badge/APK-~2.9%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![APK size](https://img.shields.io/badge/APK-~3%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![License](https://img.shields.io/badge/license-MIT-7C3AED)](LICENSE)
 [![Offline](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20trackers%20%C2%B7%20offline-14102E)](PRIVACY.md)
 
@@ -29,7 +29,7 @@ and cyan `#22D3EE` accents.
 | **Version** | V0.1.1 |
 | **Package** | `com.j4k.justedit` |
 | **Requires** | Android 8.0 (API 26) or higher |
-| **APK** | One universal APK, about 2.9 MB |
+| **APK** | One universal APK, about 3 MB |
 | **Powered by** | J4K iTeach, Inc. |
 
 ## Download and install
