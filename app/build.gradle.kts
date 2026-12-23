@@ -37,6 +37,12 @@ android {
             isShrinkResources = false
             if (!ksPath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("permanent")
+            } else {
+                // No permanent keystore yet: sign with the debug key so
+                // the release APK is installable (app-release.apk, not
+                // app-release-unsigned.apk). Switching to the permanent
+                // keystore later requires one uninstall/reinstall.
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
         debug {
