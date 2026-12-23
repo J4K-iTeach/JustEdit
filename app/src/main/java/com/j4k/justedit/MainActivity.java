@@ -951,7 +951,7 @@ public class MainActivity extends Activity {
         int column = 1;
         int lines = 1;
         try {
-            CharPosition pos = active.editor.getCursor().getLeft();
+            CharPosition pos = active.editor.getCursor().left();
             line = pos.line + 1;
             column = pos.column + 1;
             lines = active.editor.getText().getLineCount();
@@ -972,7 +972,7 @@ public class MainActivity extends Activity {
         if (active == null) return;
         try {
             Content text = active.editor.getText();
-            CharPosition pos = active.editor.getCursor().getLeft();
+            CharPosition pos = active.editor.getCursor().left();
             int line = pos.line;
             int column = pos.column + delta;
             if (column < 0) {
@@ -993,8 +993,8 @@ public class MainActivity extends Activity {
     /** Selection as [startLine, startCol, endLine, endCol], ordered. */
     private int[] selectionRange(Document doc) {
         try {
-            CharPosition left = doc.editor.getCursor().getLeft();
-            CharPosition right = doc.editor.getCursor().getRight();
+            CharPosition left = doc.editor.getCursor().left();
+            CharPosition right = doc.editor.getCursor().right();
             if (left.line < right.line
                     || (left.line == right.line && left.column <= right.column)) {
                 return new int[]{left.line, left.column, right.line, right.column};
@@ -1061,7 +1061,7 @@ public class MainActivity extends Activity {
             Content text = doc.editor.getText();
             int lastLine = text.getLineCount() - 1;
             int lastColumn = text.getColumnCount(lastLine);
-            CharPosition pos = doc.editor.getCursor().getLeft();
+            CharPosition pos = doc.editor.getCursor().left();
             text.replace(0, 0, lastLine, lastColumn, newText);
             int line = Math.min(pos.line, text.getLineCount() - 1);
             int column = Math.min(pos.column, text.getColumnCount(line));
@@ -1553,7 +1553,7 @@ public class MainActivity extends Activity {
                                             + "so your text is not lost.");
                             return;
                         }
-                        CharPosition pos = doc.editor.getCursor().getLeft();
+                        CharPosition pos = doc.editor.getCursor().left();
                         doc.loading = true;
                         doc.editor.setText(decoded.text);
                         doc.loading = false;

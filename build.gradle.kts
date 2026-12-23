@@ -15,7 +15,7 @@ gradle.buildFinished {
                 .replace("%", "%25")
                 .replace("\r", "%0D")
                 .replace("\n", " | ")
-                .take(900)
+                .take(3000)
             println("::error::JustEdit build failure: $message")
             cause = cause.cause
             depth++
