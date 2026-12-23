@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="JustEdit Code Slash logo">
+  <title>JustEdit — Code Slash</title>
+  <defs>
+    <clipPath id="rounded">
+      <rect width="512" height="512" rx="118"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#rounded)">
+    <rect width="512" height="512" fill="#14102E"/>
+    <polygon points="317,0 512,0 512,195" fill="#2B205C"/>
+    <g transform="translate(61 61) scale(0.76)">
+      <polyline points="174,143 77,256 174,369" fill="none" stroke="#FFFFFF" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline points="338,143 435,256 338,369" fill="none" stroke="#FFFFFF" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="297,92 358,138 241,369 179,410 189,323" fill="#7C3AED"/>
+      <polygon points="241,369 179,410 189,323" fill="#22D3EE"/>
+      <line x1="282" y1="154" x2="220" y2="317" stroke="#22D3EE" stroke-width="18" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

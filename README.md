@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/justedit-logo.svg" width="132" alt="JustEdit Code Slash logo">
+
 # JustEdit
 
 ### Just edit. Fast, accurate, full-featured code editing for Android.

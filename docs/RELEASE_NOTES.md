@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/J4K-iTeach/JustEdit/main/docs/justedit-logo.svg" width="120" alt="JustEdit Code Slash logo"></p>
+
 ## JustEdit V0.1.1 — Just edit. Fast, accurate, full-featured.
 
 A lightweight code editor for Android with 26-language syntax
