@@ -1,0 +1,124 @@
+name: Build JustEdit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build JustEdit.apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      # Launcher/notification PNGs are generated, not committed as
+      # binaries. tools/gen_icons.py draws the Code Slash logo.
+      - name: Generate launcher icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 tools/gen_icons.py
+
+      - name: Validate project files
+        run: python3 tools/validate.py
+
+      # Optional permanent signing. Without these secrets the release
+      # build falls back to debug signing (see README). Set
+      # JUSTEDIT_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and
+      # KEY_PASSWORD before public release so updates install over.
+      - name: Decode permanent signing keystore (if configured)
+        env:
+          JUSTEDIT_KEYSTORE_BASE64: ${{ secrets.JUSTEDIT_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$JUSTEDIT_KEYSTORE_BASE64" ]; then
+            echo "$JUSTEDIT_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/justedit-release.keystore"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/justedit-release.keystore" >> "$GITHUB_ENV"
+            echo "Permanent keystore configured."
+          else
+            echo "No permanent keystore secret; this build will be debug-signed."
+          fi
+
+      - name: Build JustEdit (release)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease --stacktrace --no-daemon 2>&1 | tee build.log
+
+      - name: Show first build errors
+        if: failure()
+        run: |
+          echo "----- first error lines -----"
+          grep -n -i -E "error:|FAILED|exception|what went wrong" build.log | head -60 || true
+          echo "----- tail -----"
+          tail -80 build.log || true
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: justedit-build-log
+          path: build.log
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/JustEdit.apk
+          ls -lh dist
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JustEdit.apk
+          path: dist/JustEdit.apk
+
+  release:
+    name: Publish justedit-latest
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout (release notes)
+        uses: actions/checkout@v4
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List and verify APK
+        run: |
+          ls -lh dist
+          test -f "dist/JustEdit.apk" || { echo "ERROR: missing dist/JustEdit.apk"; exit 1; }
+
+      - name: Publish latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          test -n "$VERSION" || { echo "ERROR: versionName not found"; exit 1; }
+          gh release delete justedit-latest --yes --cleanup-tag || true
+          gh release create justedit-latest \
+            dist/JustEdit.apk \
+            --title "JustEdit V$VERSION" \
+            --notes-file docs/RELEASE_NOTES.md \
+            --target "$GITHUB_SHA"
