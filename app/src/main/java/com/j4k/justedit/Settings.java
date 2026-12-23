@@ -21,7 +21,7 @@ final class Settings {
     String themeMode() { return prefs.getString("theme_mode", THEME_SYSTEM); }
     void setThemeMode(String v) { prefs.edit().putString("theme_mode", v).apply(); }
 
-    float fontSize() { return prefs.getFloat("font_size", 15f); }
+    float fontSize() { return prefs.getFloat("font_size", 14f); }
     void setFontSize(float v) { prefs.edit().putFloat("font_size", v).apply(); }
 
     boolean wordWrap() { return prefs.getBoolean("word_wrap", false); }
@@ -44,6 +44,12 @@ final class Settings {
 
     String defaultEncoding() { return prefs.getString("default_encoding", "UTF-8"); }
     void setDefaultEncoding(String v) { prefs.edit().putString("default_encoding", v).apply(); }
+
+    String storageTreeUri() { return prefs.getString("storage_tree_uri", ""); }
+    void setStorageTreeUri(String v) { prefs.edit().putString("storage_tree_uri", v).apply(); }
+
+    String storageLastFolder() { return prefs.getString("storage_last_folder", ""); }
+    void setStorageLastFolder(String v) { prefs.edit().putString("storage_last_folder", v).apply(); }
 
     String sessionUris() { return prefs.getString("session_uris", ""); }
     void setSessionUris(String v) { prefs.edit().putString("session_uris", v).apply(); }
@@ -79,7 +85,7 @@ final class Settings {
         try {
             JSONObject o = new JSONObject(json);
             if (o.has("theme_mode")) setThemeMode(o.optString("theme_mode", THEME_SYSTEM));
-            if (o.has("font_size")) setFontSize((float) o.optDouble("font_size", 15));
+            if (o.has("font_size")) setFontSize((float) o.optDouble("font_size", 14));
             if (o.has("word_wrap")) setWordWrap(o.optBoolean("word_wrap"));
             if (o.has("line_numbers")) setLineNumbers(o.optBoolean("line_numbers", true));
             if (o.has("show_whitespace")) setShowWhitespace(o.optBoolean("show_whitespace"));

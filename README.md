@@ -2,7 +2,7 @@
 
 A fast, stable text and code editor for Android.
 
-**Version:** 0.1.0 (V0.1)
+**Version:** 0.1.1 (V0.1.1)
 **Package:** `com.j4k.justedit`
 **Powered by J4K iTeach, Inc.**
 
@@ -13,16 +13,22 @@ Your files never leave your device.
 
 ## Features
 
-- Multiple tabs (up to 12) with unsaved indicators and session restore
+- Multiple tabs (up to 12); unsaved tabs show violet bold text and
+  everything restores silently, exactly as left
 - Syntax highlighting for 26 languages (Python, JavaScript, TypeScript,
   HTML, CSS, JSON, Java, Kotlin, PHP, C, C++, C#, Go, Rust, Shell,
   Markdown, XML, YAML, SQL, Ruby, Swift, Dart, Lua, INI/Env, Dockerfile,
   Smali) plus manual syntax selection and shebang detection
 - Light, dark, and follow-system themes with identical layout
 - Search and replace with case-sensitive and regex options
-- Symbol accessory row, bottom mini toolbar, physical-keyboard shortcuts
-  (Ctrl+S/O/N/F/Z/Y)
-- Recent files and pinned bookmarks drawer
+- Icon-only top bar, one bottom navigation bar (undo, redo, symbol
+  chips, search, save), anchored upper-right tools menu with accurate
+  view-toggle checkmarks, physical-keyboard shortcuts (Ctrl+S/O/N/F/Z/Y)
+- File Station: built-in file browser for a user-granted storage folder
+  (breadcrumb, in-folder search, pin, rename, delete, new file/folder),
+  with recent/pinned files and the system picker as fallback
+- Full-screen Settings, About, Help, Storage Manager, and Properties
+  panels with original vector icons
 - Tools: go to line, insert color, insert date/time, format JSON,
   sort lines, remove duplicate lines, trim trailing spaces,
   upper/lowercase, statistics and file properties
@@ -34,10 +40,11 @@ Your files never leave your device.
   LF/CRLF line endings are detected on open and preserved on save
 - Binary files are never edited as text; they open as a read-only
   hex preview (first 256 KB)
-- Files are accessed only through the Android Storage Access Framework
-  picker. JustEdit never requests all-files access
-- Unsaved tabs are kept as private in-app drafts and offered for
-  restore on next launch
+- Files are accessed only through the Android Storage Access Framework:
+  a folder you grant to File Station, or the system picker. JustEdit
+  never requests all-files access
+- Unsaved tabs are kept as private in-app drafts and restore silently
+  on next launch, with no questions
 - Crash logs are stored locally and can be copied from the next launch
 
 ## Limits in V0.1 (honest)

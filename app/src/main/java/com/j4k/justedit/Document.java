@@ -8,7 +8,7 @@ import io.github.rosemoe.sora.widget.CodeEditor;
 final class Document {
     static int nextId = 1;
 
-    final int id = nextId++;
+    int id = nextId++;
     CodeEditor editor;
     String name;                 // display file name
     Uri uri;                     // null for untitled / shared text
@@ -25,5 +25,12 @@ final class Document {
 
     Document(String name) {
         this.name = name;
+    }
+
+    /** Restore a draft under its original id so its draft files stay its own. */
+    Document(String name, int restoredId) {
+        this.name = name;
+        this.id = restoredId;
+        if (nextId <= restoredId) nextId = restoredId + 1;
     }
 }

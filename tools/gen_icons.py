@@ -51,12 +51,14 @@ def render(size, mode):
     if mode == "full":
         d.rounded_rectangle([0, 0, s, s], int(s * .23), fill=INK)
         poly(d, 0, 0, s, [(.62, 0), (1, 0), (1, .38)], CORNER)
-        glyph(d, 0, 0, s)
+        # Legacy icon: glyph inset ~12% so it does not look zoomed.
+        glyph(d, s * .12, s * .12, s * .76)
     elif mode == "foreground":
-        # Glyph inside the adaptive-icon safe zone (center ~64%).
-        glyph(d, s * .18, s * .18, s * .64)
+        # Glyph well inside the adaptive-icon safe zone (center ~48%).
+        # V0.1.0 at 64% looked zoomed/too big on the phone.
+        glyph(d, s * .26, s * .26, s * .48)
     elif mode == "mono":
-        glyph(d, s * .18, s * .18, s * .64, mono=True)
+        glyph(d, s * .26, s * .26, s * .48, mono=True)
     elif mode == "stat":
         glyph(d, s * .08, s * .08, s * .84, mono=True)
     return img.resize((size, size), Image.LANCZOS)

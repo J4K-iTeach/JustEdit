@@ -6,7 +6,9 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.UriPermission;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -26,8 +28,10 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
+import android.widget.PopupWindow;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -65,7 +69,7 @@ import io.github.rosemoe.sora.widget.CodeEditor;
 import io.github.rosemoe.sora.widget.EditorSearcher;
 
 /**
- * JustEdit V0.1 - original QuickEdit-style code editor.
+ * JustEdit V0.1.1 - original QuickEdit-style code editor.
  * Identity: ink indigo + violet + cyan (not J4K green). Same layout and
  * same violet brand color in light and dark.
  */
@@ -74,6 +78,7 @@ public class MainActivity extends Activity {
     private static final int REQ_SAVE_AS = 1002;
     private static final int REQ_BACKUP_SETTINGS = 1003;
     private static final int REQ_RESTORE_SETTINGS = 1004;
+    private static final int REQ_TREE = 1005;
     private static final int MAX_TABS = 12;
 
     private Settings settings;
@@ -87,11 +92,9 @@ public class MainActivity extends Activity {
     private LinearLayout tabStrip;
     private FrameLayout editorFrame;
     private LinearLayout searchBar;
-    private LinearLayout miniBar;
-    private LinearLayout statusBar;
+    private LinearLayout bottomBar;
     private TextView titleView;
-    private TextView statusLeft;
-    private TextView statusRight;
+    private TextView subtitleView;
     private EditText findInput;
     private EditText replaceInput;
     private Button caseButton;
@@ -100,18 +103,38 @@ public class MainActivity extends Activity {
     private boolean searchRegex;
     private View drawerScrim;
     private LinearLayout drawer;
+    // Full-screen panel overlay (Settings / About / Help / Storage /
+    // File Station / Properties): own container, never a floating dialog.
+    private LinearLayout panelOverlay;
+    private TextView panelTitle;
+    private LinearLayout panelActions;
+    private LinearLayout panelContent;
+    private String currentPanel; // null when no panel is open
+    private Runnable panelRebuilder;
+    private Runnable panelBackOverride;
+    // File Station state
+    private boolean fsAtHome = true;
+    private final List<String[]> fsStack = new ArrayList<>(); // [docId, name]
+    private List<FsEntry> fsEntries = new ArrayList<>();
+    private String fsFilter = "";
+    private boolean fsLoading;
+    private String fsLoadedDocId;
+    private boolean fsSkipNextLoad;
+    private boolean fsLoadPending;
     private AlertDialog progressDialog;
 
     /** Views recolored on theme change, by tag: text/muted/accent. */
     private final List<TextView> themedText = new ArrayList<>();
     private final List<EditText> themedInputs = new ArrayList<>();
     private final List<View> themedSurfaces = new ArrayList<>();
+    /** Icon views recolored on theme change, tag = text/muted/accent. */
+    private final List<ImageView> themedIcons = new ArrayList<>();
 
     private Document pendingSaveAs;
     private int pendingOpens;
     private Uri pendingSaveAsKeepUri;
-    private static boolean draftOfferedThisProcess;
     private Document pendingCloseAfterSave;
+    private int pendingDraftId = -1; // consumed by createDocument
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable autosaveRunnable;
 
@@ -132,15 +155,17 @@ public class MainActivity extends Activity {
             for (Document doc : docs) applyLanguage(doc);
         });
 
+        // Silent restore, never ask: unsaved drafts come back as unsaved
+        // tabs, clean session files reopen, exactly as left.
+        restoreDraftsSilently();
         boolean handledIntent = handleIntent(getIntent());
         if (!handledIntent) {
-            restoreSessionOrNew();
+            restoreSessionTabs();
         }
         if (docs.isEmpty() && pendingOpens == 0) newUntitled();
         rebuildTabs();
         updateStatus();
         checkCrashLog();
-        offerDraftRestore();
         scheduleAutosave();
     }
 
@@ -154,8 +179,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        // Leaving the screen always keeps session + drafts, silently.
         saveSession();
-        if (settings.autosaveDraft()) saveAllDrafts();
+        saveAllDrafts();
     }
 
     @Override
@@ -173,6 +199,18 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (currentPanel != null) {
+            if (panelBackOverride != null) {
+                Runnable back = panelBackOverride;
+                panelBackOverride = null;
+                back.run();
+            } else if ("station".equals(currentPanel) && !fsAtHome) {
+                fsGoUp();
+            } else {
+                closePanel();
+            }
+            return;
+        }
         if (drawer.getVisibility() == View.VISIBLE) {
             closeDrawer();
             return;
@@ -181,18 +219,10 @@ public class MainActivity extends Activity {
             hideSearch();
             return;
         }
-        boolean anyDirty = false;
-        for (Document doc : docs) anyDirty |= doc.dirty;
-        if (anyDirty) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Unsaved changes")
-                    .setMessage("Some tabs have unsaved changes. Drafts are kept "
-                            + "in the app and offered on next launch. Exit anyway?")
-                    .setPositiveButton("Exit", (d, w) -> finish())
-                    .setNegativeButton("Stay", null)
-                    .show();
-            return;
-        }
+        // No exit confirmation: drafts + session are already saved and
+        // restore silently on next launch.
+        saveSession();
+        saveAllDrafts();
         super.onBackPressed();
     }
 
@@ -204,7 +234,7 @@ public class MainActivity extends Activity {
                     if (active != null) saveDocument(active, null);
                     return true;
                 case KeyEvent.KEYCODE_O:
-                    openFilePicker();
+                    showFileStation();
                     return true;
                 case KeyEvent.KEYCODE_N:
                     newUntitled();
@@ -306,12 +336,59 @@ public class MainActivity extends Activity {
         button.setTextSize(14);
         button.setAllCaps(false);
         button.setBackgroundColor(Color.TRANSPARENT);
-        button.setMinWidth(dp(48));
-        button.setMinimumWidth(dp(48));
-        button.setPadding(dp(10), 0, dp(10), 0);
+        button.setMinWidth(dp(44));
+        button.setMinimumWidth(dp(44));
+        button.setPadding(dp(8), 0, dp(8), 0);
         button.setTag("text");
         button.setOnClickListener(listener);
         themedText.add(button);
+        return button;
+    }
+
+    private int iconColor(String role) {
+        if ("muted".equals(role)) return theme.muted;
+        if ("accent".equals(role)) return theme.accentText;
+        if ("onAccent".equals(role)) return theme.onAccent;
+        return theme.text;
+    }
+
+    /** Tinted vector icon; recolored on theme change when themed=true. */
+    private ImageView iconView(int res, String role, int sizeDp, boolean themed) {
+        ImageView view = new ImageView(this);
+        view.setImageResource(res);
+        view.setColorFilter(iconColor(role));
+        view.setTag(role);
+        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int px = dp(sizeDp);
+        view.setLayoutParams(new LinearLayout.LayoutParams(px, px));
+        if (themed) themedIcons.add(view);
+        return view;
+    }
+
+    /** Icon-only button: contentDescription + long-press label toast. */
+    private ImageButton iconButton(int res, String label, String role,
+                                   View.OnClickListener listener) {
+        return iconButton(res, label, role, listener, true);
+    }
+
+    private ImageButton iconButton(int res, String label, String role,
+                                   View.OnClickListener listener,
+                                   boolean themed) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(res);
+        button.setColorFilter(iconColor(role));
+        button.setTag(role);
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setPadding(dp(10), dp(10), dp(10), dp(10));
+        button.setContentDescription(label);
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        button.setOnClickListener(listener);
+        button.setOnLongClickListener(v -> {
+            toast(label);
+            return true;
+        });
+        if (themed) themedIcons.add(button);
         return button;
     }
 
@@ -331,23 +408,39 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top bar: drawer, title, File, Edit, overflow.
+        // Top bar: menu icon, filename + status subtitle, File / Edit /
+        // Tools as icon-only buttons.
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(4), 0, dp(4), 0);
         themedSurfaces.add(topBar);
-        topBar.addView(barButton("\u2630", v -> openDrawer()));
-        titleView = label("JustEdit", 17, "text");
-        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        topBar.addView(iconButton(R.drawable.ic_menu, "Menu", "text",
+                v -> openDrawer()));
+        LinearLayout titleColumn = new LinearLayout(this);
+        titleColumn.setOrientation(LinearLayout.VERTICAL);
+        titleColumn.setGravity(Gravity.CENTER_VERTICAL);
+        titleColumn.setPadding(dp(4), 0, dp(4), 0);
+        titleView = label("JustEdit", 16, "text");
+        titleView.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        topBar.addView(titleView, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        topBar.addView(barButton("File", v -> showFileMenu(v)));
-        topBar.addView(barButton("Edit", v -> showEditMenu(v)));
-        topBar.addView(barButton("\u22EE", v -> showToolsMenu(v)));
+        subtitleView = label("", 12, "muted");
+        subtitleView.setSingleLine(true);
+        subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleColumn.addView(titleView);
+        titleColumn.addView(subtitleView);
+        topBar.addView(titleColumn, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        topBar.addView(iconButton(R.drawable.ic_folder, "File", "text",
+                v -> showFileMenu(v)));
+        topBar.addView(iconButton(R.drawable.ic_edit, "Edit", "text",
+                v -> showEditMenu(v)));
+        topBar.addView(iconButton(R.drawable.ic_dots, "Tools", "text",
+                v -> showToolsMenu(v)));
         main.addView(topBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
 
         // Tabs row.
         HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
@@ -355,10 +448,11 @@ public class MainActivity extends Activity {
         themedSurfaces.add(tabsScroll);
         tabStrip = new LinearLayout(this);
         tabStrip.setOrientation(LinearLayout.HORIZONTAL);
+        tabStrip.setGravity(Gravity.CENTER_VERTICAL);
         tabStrip.setPadding(dp(6), dp(4), dp(6), dp(4));
         tabsScroll.addView(tabStrip);
         main.addView(tabsScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
 
         // Editors.
         editorFrame = new FrameLayout(this);
@@ -366,45 +460,78 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         buildSearchBar(main);
-        buildSymbolRow(main);
+        buildBottomBar(main);
+        buildDrawer();
+        buildPanelOverlay();
+        setContentView(root);
+    }
 
-        // Bottom mini toolbar.
-        miniBar = new LinearLayout(this);
-        miniBar.setOrientation(LinearLayout.HORIZONTAL);
-        miniBar.setGravity(Gravity.CENTER_VERTICAL);
-        themedSurfaces.add(miniBar);
-        miniBar.addView(barButton("Open", v -> openFilePicker()));
-        miniBar.addView(barButton("Save", v -> {
-            if (active != null) saveDocument(active, null);
-        }));
-        miniBar.addView(barButton("\u21B6", v -> {
+    /**
+     * The one and only bottom navigation bar: undo, redo, divider,
+     * scrollable symbol chips, search, save. No stacked mini/status bars;
+     * status lives in the top subtitle.
+     */
+    private void buildBottomBar(LinearLayout main) {
+        bottomBar = new LinearLayout(this);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        bottomBar.setPadding(dp(2), 0, dp(2), 0);
+        themedSurfaces.add(bottomBar);
+        bottomBar.addView(iconButton(R.drawable.ic_undo, "Undo", "text", v -> {
             if (active != null) active.editor.undo();
         }));
-        miniBar.addView(barButton("\u21B7", v -> {
+        bottomBar.addView(iconButton(R.drawable.ic_redo, "Redo", "text", v -> {
             if (active != null) active.editor.redo();
         }));
-        miniBar.addView(barButton("Find", v -> showSearch()));
-        miniBar.addView(barButton("\u2190", v -> moveCursor(-1)));
-        miniBar.addView(barButton("\u2192", v -> moveCursor(1)));
-        main.addView(miniBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+        View divider = new View(this);
+        divider.setBackgroundColor(theme.divider);
+        divider.setTag("divider");
+        themedSurfaces.add(divider);
+        LinearLayout.LayoutParams dividerParams =
+                new LinearLayout.LayoutParams(dp(1), dp(26));
+        dividerParams.setMargins(dp(4), 0, dp(4), 0);
+        bottomBar.addView(divider, dividerParams);
 
-        // Status bar.
-        statusBar = new LinearLayout(this);
-        statusBar.setOrientation(LinearLayout.HORIZONTAL);
-        statusBar.setGravity(Gravity.CENTER_VERTICAL);
-        statusBar.setPadding(dp(12), 0, dp(12), 0);
-        themedSurfaces.add(statusBar);
-        statusLeft = label("", 12, "muted");
-        statusRight = label("", 12, "accent");
-        statusBar.addView(statusLeft, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        statusBar.addView(statusRight);
-        main.addView(statusBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(30)));
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        String[] symbols = {"Tab", "{", "}", "(", ")", "[", "]", ";", "=",
+                "<", ">", "/", "\\", "\"", "'", ":", "_", "-", "+", "*",
+                "#", "$", "@"};
+        for (String symbol : symbols) {
+            TextView chip = new TextView(this);
+            chip.setText(symbol);
+            chip.setTextSize(14);
+            chip.setTypeface(Typeface.MONOSPACE);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+            chip.setBackground(roundedBg(theme.surface2, 8));
+            chip.setTag("chip");
+            chip.setTextColor(theme.text);
+            LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            chipParams.setMargins(dp(2), 0, dp(2), 0);
+            chip.setLayoutParams(chipParams);
+            chip.setOnClickListener(v ->
+                    insertAtCursor("Tab".equals(symbol) ? "\t" : symbol));
+            themedText.add(chip);
+            chips.addView(chip);
+        }
+        scroll.addView(chips);
+        bottomBar.addView(scroll, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
-        buildDrawer();
-        setContentView(root);
+        bottomBar.addView(iconButton(R.drawable.ic_search, "Search", "text",
+                v -> showSearch()));
+        bottomBar.addView(iconButton(R.drawable.ic_save, "Save", "accent",
+                v -> {
+                    if (active != null) saveDocument(active, null);
+                }));
+        main.addView(bottomBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)));
     }
 
     private void buildSearchBar(LinearLayout main) {
@@ -432,9 +559,12 @@ public class MainActivity extends Activity {
         });
         row1.addView(caseButton);
         row1.addView(regexButton);
-        row1.addView(barButton("\u2191", v -> searchStep(false)));
-        row1.addView(barButton("\u2193", v -> searchStep(true)));
-        row1.addView(barButton("\u2715", v -> hideSearch()));
+        row1.addView(iconButton(R.drawable.ic_up, "Previous match", "text",
+                v -> searchStep(false)));
+        row1.addView(iconButton(R.drawable.ic_down, "Next match", "text",
+                v -> searchStep(true)));
+        row1.addView(iconButton(R.drawable.ic_close, "Close search", "text",
+                v -> hideSearch()));
         searchBar.addView(row1);
 
         LinearLayout row2 = new LinearLayout(this);
@@ -475,25 +605,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void buildSymbolRow(LinearLayout main) {
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        themedSurfaces.add(scroll);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] symbols = {"Tab", "{", "}", "(", ")", "[", "]", ";", "=", "<",
-                ">", "/", "\\", "\"", "'", ":", "_", "-", "+", "*", "#", "$", "@"};
-        for (String symbol : symbols) {
-            Button button = barButton(symbol, v ->
-                    insertAtCursor("Tab".equals(symbol) ? "\t" : symbol));
-            button.setTypeface(Typeface.MONOSPACE);
-            row.addView(button);
-        }
-        scroll.addView(row);
-        main.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-    }
-
     private void buildDrawer() {
         drawerScrim = new View(this);
         drawerScrim.setBackgroundColor(Color.argb(120, 0, 0, 0));
@@ -519,26 +630,29 @@ public class MainActivity extends Activity {
         drawer.setBackgroundColor(theme.surface);
 
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setPadding(dp(18), dp(22), dp(18), dp(18));
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(20), dp(16), dp(16));
         header.setBackgroundColor(Theme.INK);
-        TextView logo = new TextView(this);
-        logo.setText("</>");
-        logo.setTextSize(30);
-        logo.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        logo.setTextColor(Theme.CYAN);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         header.addView(logo);
+        LinearLayout headerText = new LinearLayout(this);
+        headerText.setOrientation(LinearLayout.VERTICAL);
+        headerText.setPadding(dp(12), 0, 0, 0);
         TextView name = new TextView(this);
         name.setText("JustEdit");
-        name.setTextSize(22);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTextSize(17);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         name.setTextColor(Color.WHITE);
-        header.addView(name);
+        headerText.addView(name);
         TextView sub = new TextView(this);
-        sub.setText("V0.1.0  \u00B7  Powered by J4K iTeach, Inc.");
+        sub.setText("V0.1.1  \u00B7  Powered by J4K iTeach, Inc.");
         sub.setTextSize(12);
         sub.setTextColor(Color.rgb(0xC4, 0xB5, 0xFD));
-        header.addView(sub);
+        headerText.addView(sub);
+        header.addView(headerText);
         drawer.addView(header);
 
         ScrollView scroll = new ScrollView(this);
@@ -549,13 +663,13 @@ public class MainActivity extends Activity {
         drawer.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        list.addView(drawerItem("New file", v -> {
+        list.addView(drawerItem(R.drawable.ic_new_file, "New file", v -> {
             closeDrawer();
             newUntitled();
         }));
-        list.addView(drawerItem("Open file", v -> {
+        list.addView(drawerItem(R.drawable.ic_folder_open, "Open file", v -> {
             closeDrawer();
-            openFilePicker();
+            showFileStation();
         }));
 
         List<String[]> pinned = parseFileList(settings.pinned());
@@ -566,7 +680,9 @@ public class MainActivity extends Activity {
         List<String[]> recent = parseFileList(settings.recent());
         list.addView(drawerHeader("Recent files"));
         if (recent.isEmpty()) {
-            TextView empty = label("No recent files yet.", 13, "muted");
+            TextView empty = new TextView(this);
+            empty.setText("No recent files yet.");
+            empty.setTextSize(13);
             empty.setPadding(dp(12), dp(6), dp(12), dp(6));
             empty.setTextColor(theme.muted);
             list.addView(empty);
@@ -579,15 +695,19 @@ public class MainActivity extends Activity {
         }
 
         list.addView(drawerHeader("JustEdit"));
-        list.addView(drawerItem("Settings", v -> {
+        list.addView(drawerItem(R.drawable.ic_storage, "Storage Manager", v -> {
+            closeDrawer();
+            showStorageManager();
+        }));
+        list.addView(drawerItem(R.drawable.ic_settings, "Settings", v -> {
             closeDrawer();
             showSettings();
         }));
-        list.addView(drawerItem("Help & shortcuts", v -> {
+        list.addView(drawerItem(R.drawable.ic_help, "Help & shortcuts", v -> {
             closeDrawer();
             showHelp();
         }));
-        list.addView(drawerItem("About", v -> {
+        list.addView(drawerItem(R.drawable.ic_info, "About", v -> {
             closeDrawer();
             showAbout();
         }));
@@ -603,75 +723,81 @@ public class MainActivity extends Activity {
         return view;
     }
 
-    private Button drawerItem(String text, View.OnClickListener listener) {
-        Button button = new Button(this);
-        button.setText(text);
-        button.setTextSize(15);
-        button.setAllCaps(false);
-        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setTextColor(theme.text);
-        button.setPadding(dp(12), dp(10), dp(12), dp(10));
-        button.setOnClickListener(listener);
-        return button;
+    /** Drawer row: icon + normal 14sp label. */
+    private View drawerItem(int iconRes, String text,
+                            View.OnClickListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.addView(iconView(iconRes, "accent", 22, false));
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(14);
+        label.setTextColor(theme.text);
+        label.setPadding(dp(14), 0, 0, 0);
+        row.addView(label, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.setOnClickListener(listener);
+        return row;
     }
 
     private View fileRow(String[] entry, boolean pinned) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        Button name = drawerItem(entry[1], v -> {
+        row.setPadding(dp(12), dp(8), dp(4), dp(8));
+        row.addView(iconView(fileIconFor(entry[1]), "muted", 20, false));
+        TextView name = new TextView(this);
+        name.setText(entry[1]);
+        name.setTextSize(14);
+        name.setTextColor(theme.text);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        name.setPadding(dp(12), 0, 0, 0);
+        row.addView(name, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageButton pin = iconButton(R.drawable.ic_pin,
+                pinned ? "Unpin" : "Pin", pinned ? "accent" : "muted", v -> {
+                    togglePin(entry[0], entry[1]);
+                    rebuildDrawer();
+                }, false);
+        row.addView(pin);
+        row.setOnClickListener(v -> {
             closeDrawer();
             openUri(Uri.parse(entry[0]), true);
         });
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        row.addView(name, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button pin = new Button(this);
-        pin.setText(pinned ? "\u2605" : "\u2606");
-        pin.setTextSize(16);
-        pin.setAllCaps(false);
-        pin.setBackgroundColor(Color.TRANSPARENT);
-        pin.setMinWidth(dp(44));
-        pin.setMinimumWidth(dp(44));
-        pin.setOnClickListener(v -> {
-            togglePin(entry[0], entry[1]);
-            rebuildDrawer();
-        });
-        pin.setTextColor(pinned ? theme.accentText : theme.muted);
-        row.addView(pin);
         row.setOnLongClickListener(v -> {
-            showFileListActions(entry);
-            return true;
-        });
-        name.setOnLongClickListener(v -> {
             showFileListActions(entry);
             return true;
         });
         return row;
     }
 
+    private int fileIconFor(String name) {
+        String languageId = Languages.detect(name, "").id;
+        return "plain".equals(languageId)
+                ? R.drawable.ic_file : R.drawable.ic_file_code;
+    }
+
     private void showFileListActions(String[] entry) {
         boolean pinned = isPinned(entry[0]);
-        new AlertDialog.Builder(this)
-                .setTitle(entry[1])
-                .setItems(new CharSequence[]{
-                        "Open",
-                        pinned ? "Unpin" : "Pin",
-                        "Remove from recent"}, (d, which) -> {
-                    if (which == 0) {
-                        closeDrawer();
-                        openUri(Uri.parse(entry[0]), true);
-                    } else if (which == 1) {
-                        togglePin(entry[0], entry[1]);
-                        rebuildDrawer();
-                    } else {
-                        removeFromList(true, entry[0]);
-                        rebuildDrawer();
-                    }
-                })
-                .show();
+        List<MenuEntry> items = new ArrayList<>();
+        items.add(MenuEntry.item(R.drawable.ic_folder_open, "Open", () -> {
+            closeDrawer();
+            openUri(Uri.parse(entry[0]), true);
+        }));
+        items.add(MenuEntry.item(R.drawable.ic_pin,
+                pinned ? "Unpin" : "Pin", () -> {
+                    togglePin(entry[0], entry[1]);
+                    rebuildDrawer();
+                }));
+        items.add(MenuEntry.item(R.drawable.ic_close, "Remove from recent",
+                () -> {
+                    removeFromList(true, entry[0]);
+                    rebuildDrawer();
+                }));
+        showAnchoredMenu(drawer, items, true);
     }
 
     private void openDrawer() {
@@ -688,21 +814,33 @@ public class MainActivity extends Activity {
 
     private void applyChromeTheme() {
         root.setBackgroundColor(theme.bg);
-        for (View view : themedSurfaces) view.setBackgroundColor(theme.surface);
+        for (View view : themedSurfaces) {
+            if ("divider".equals(view.getTag())) {
+                view.setBackgroundColor(theme.divider);
+            } else {
+                view.setBackgroundColor(theme.surface);
+            }
+        }
         for (TextView view : themedText) {
             Object tag = view.getTag();
             if ("muted".equals(tag)) view.setTextColor(theme.muted);
             else if ("accent".equals(tag)) view.setTextColor(theme.accentText);
             else if ("onAccent".equals(tag)) view.setTextColor(theme.onAccent);
             else view.setTextColor(theme.text);
+            if ("chip".equals(tag)) {
+                view.setBackground(roundedBg(theme.surface2, 8));
+            }
+        }
+        for (ImageView view : themedIcons) {
+            view.setColorFilter(iconColor(String.valueOf(view.getTag())));
         }
         for (EditText input : themedInputs) {
             input.setBackground(roundedBg(theme.surface2, 8));
             input.setTextColor(theme.text);
             input.setHintTextColor(theme.muted);
         }
-        styleToggle(caseButton, searchCaseSensitive);
-        styleToggle(regexButton, searchRegex);
+        if (caseButton != null) styleToggle(caseButton, searchCaseSensitive);
+        if (regexButton != null) styleToggle(regexButton, searchRegex);
         if (getWindow() != null) {
             getWindow().setStatusBarColor(theme.surface);
             getWindow().setNavigationBarColor(theme.surface);
@@ -712,8 +850,15 @@ public class MainActivity extends Activity {
             else flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             decor.setSystemUiVisibility(flags);
         }
+        if (panelOverlay != null) panelOverlay.setBackgroundColor(theme.bg);
         rebuildTabs();
-        if (drawer.getVisibility() == View.VISIBLE) rebuildDrawer();
+        updateStatus();
+        if (drawer != null && drawer.getVisibility() == View.VISIBLE) {
+            rebuildDrawer();
+        }
+        if (currentPanel != null && panelRebuilder != null) {
+            panelRebuilder.run();
+        }
     }
 
     /** TextWatcher with a single callback, to keep search wiring short. */
@@ -747,7 +892,9 @@ public class MainActivity extends Activity {
             toast("Tab limit reached (" + MAX_TABS + "). Close a tab first.");
             return null;
         }
-        Document doc = new Document(name);
+        Document doc = pendingDraftId >= 0
+                ? new Document(name, pendingDraftId) : new Document(name);
+        pendingDraftId = -1;
         doc.uri = uri;
         if (decoded != null) {
             doc.encoding = decoded.encoding;
@@ -849,7 +996,7 @@ public class MainActivity extends Activity {
             LinearLayout tab = new LinearLayout(this);
             tab.setOrientation(LinearLayout.HORIZONTAL);
             tab.setGravity(Gravity.CENTER_VERTICAL);
-            tab.setPadding(dp(10), dp(4), dp(2), dp(4));
+            tab.setPadding(dp(10), dp(2), dp(2), dp(2));
             tab.setBackground(roundedBg(
                     doc == active ? theme.highlight : theme.surface2, 10));
             LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(
@@ -858,39 +1005,40 @@ public class MainActivity extends Activity {
             tab.setLayoutParams(tabParams);
 
             TextView name = new TextView(this);
-            name.setText((doc.dirty ? "\u25CF " : "") + doc.name);
+            // No dot/asterisk: unsaved = violet bold text only.
+            name.setText(doc.name);
             name.setTextSize(13);
             name.setSingleLine(true);
             name.setMaxWidth(dp(150));
             name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            name.setTextColor(doc == active ? theme.accentText : theme.text);
-            if (doc == active) name.setTypeface(Typeface.DEFAULT_BOLD);
+            if (doc.dirty) {
+                name.setTextColor(theme.accentText);
+                name.setTypeface(Typeface.DEFAULT_BOLD);
+            } else {
+                name.setTextColor(doc == active ? theme.accentText : theme.text);
+                if (doc == active) {
+                    name.setTypeface(Typeface.create("sans-serif-medium",
+                            Typeface.NORMAL));
+                }
+            }
             tab.addView(name);
 
-            Button close = new Button(this);
-            close.setText("\u2715");
-            close.setTextSize(12);
-            close.setAllCaps(false);
+            ImageButton close = new ImageButton(this);
+            close.setImageResource(R.drawable.ic_close);
+            close.setColorFilter(theme.muted);
             close.setBackgroundColor(Color.TRANSPARENT);
-            close.setTextColor(theme.muted);
-            close.setMinWidth(dp(32));
-            close.setMinimumWidth(dp(32));
-            close.setPadding(0, 0, 0, 0);
+            close.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            close.setPadding(dp(7), dp(7), dp(7), dp(7));
+            close.setContentDescription("Close " + doc.name);
+            close.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
             close.setOnClickListener(v -> requestClose(doc));
             tab.addView(close);
 
             tab.setOnClickListener(v -> activate(doc));
             tabStrip.addView(tab);
         }
-        Button plus = new Button(this);
-        plus.setText("+");
-        plus.setTextSize(18);
-        plus.setAllCaps(false);
-        plus.setBackgroundColor(Color.TRANSPARENT);
-        plus.setTextColor(theme.accentText);
-        plus.setMinWidth(dp(44));
-        plus.setMinimumWidth(dp(44));
-        plus.setOnClickListener(v -> newUntitled());
+        ImageButton plus = iconButton(R.drawable.ic_plus, "New tab", "accent",
+                v -> newUntitled(), false);
         tabStrip.addView(plus);
     }
 
@@ -939,55 +1087,31 @@ public class MainActivity extends Activity {
     }
 
     private void updateStatus() {
-        if (statusLeft == null) return;
+        if (subtitleView == null) return;
         if (active == null) {
-            statusLeft.setText("");
-            statusRight.setText("");
+            subtitleView.setText("");
             titleView.setText("JustEdit");
             return;
         }
         titleView.setText(active.name);
         int line = 1;
         int column = 1;
-        int lines = 1;
         try {
             CharPosition pos = active.editor.getCursor().left();
             line = pos.line + 1;
             column = pos.column + 1;
-            lines = active.editor.getText().getLineCount();
         } catch (Throwable ignored) {
         }
-        statusLeft.setText("Ln " + line + ", Col " + column
-                + "  \u00B7  " + lines + " lines");
         String state = active.hexPreview ? "Hex preview"
                 : active.readOnly ? "Read only"
                 : active.dirty ? "Unsaved" : "Saved";
-        statusRight.setText(Languages.byId(active.languageId).name
+        subtitleView.setText("Ln " + line + ", Col " + column
+                + "  \u00B7  " + Languages.byId(active.languageId).name
                 + "  \u00B7  " + active.encoding
                 + "  \u00B7  " + active.lineEnding
                 + "  \u00B7  " + state);
-    }
-
-    private void moveCursor(int delta) {
-        if (active == null) return;
-        try {
-            Content text = active.editor.getText();
-            CharPosition pos = active.editor.getCursor().left();
-            int line = pos.line;
-            int column = pos.column + delta;
-            if (column < 0) {
-                if (line == 0) return;
-                line--;
-                column = text.getColumnCount(line);
-            } else if (column > text.getColumnCount(line)) {
-                if (line >= text.getLineCount() - 1) return;
-                line++;
-                column = 0;
-            }
-            active.editor.setSelection(line, column);
-            active.editor.requestFocus();
-        } catch (Throwable ignored) {
-        }
+        subtitleView.setTextColor(active.dirty && !active.hexPreview
+                ? theme.accentText : theme.muted);
     }
 
     /** Selection as [startLine, startCol, endLine, endCol], ordered. */
@@ -1096,113 +1220,254 @@ public class MainActivity extends Activity {
     // Menus
     // ------------------------------------------------------------------
 
-    private void popup(View anchor, String[] items, Set<String> checked,
-                       java.util.function.Consumer<String> action) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        for (int i = 0; i < items.length; i++) {
-            android.view.MenuItem item = menu.getMenu().add(0, i, i, items[i]);
-            if (checked != null && checked.contains(items[i])) {
-                item.setCheckable(true);
-                item.setChecked(true);
-            }
+    /** One anchored-menu row: icon + label, optional checkmark state. */
+    private static final class MenuEntry {
+        final int iconRes;
+        final String label;
+        final Boolean checked; // null = not a toggle
+        final Runnable action;
+        final boolean header;
+
+        private MenuEntry(int iconRes, String label, Boolean checked,
+                          Runnable action, boolean header) {
+            this.iconRes = iconRes;
+            this.label = label;
+            this.checked = checked;
+            this.action = action;
+            this.header = header;
         }
-        menu.setOnMenuItemClickListener(item -> {
-            action.accept(items[item.getItemId()]);
-            return true;
-        });
-        menu.show();
+
+        static MenuEntry item(int iconRes, String label, Runnable action) {
+            return new MenuEntry(iconRes, label, null, action, false);
+        }
+
+        static MenuEntry toggle(int iconRes, String label, boolean checked,
+                                Runnable action) {
+            return new MenuEntry(iconRes, label, checked, action, false);
+        }
+
+        static MenuEntry header(String label) {
+            return new MenuEntry(0, label, null, null, true);
+        }
+    }
+
+    /**
+     * Custom popup anchored directly under the tapped button, aligned to
+     * its right edge (three-dots menu opens at the upper right, never
+     * center screen or bottom sheet). Rounded, scrollable, icon rows,
+     * checkmark visible when a toggle is ON, empty space when OFF.
+     */
+    private void showAnchoredMenu(View anchor, List<MenuEntry> items) {
+        showAnchoredMenu(anchor, items, false);
+    }
+
+    private void showAnchoredMenu(View anchor, List<MenuEntry> items,
+                                  boolean alignLeft) {
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(6), dp(6), dp(6), dp(6));
+        list.setBackground(roundedBg(theme.surface, 14));
+
+        PopupWindow popup = new PopupWindow(this);
+        for (MenuEntry entry : items) {
+            if (entry.header) {
+                TextView header = new TextView(this);
+                header.setText(entry.label.toUpperCase(Locale.US));
+                header.setTextSize(11);
+                header.setTypeface(Typeface.DEFAULT_BOLD);
+                header.setTextColor(theme.accentText);
+                header.setPadding(dp(12), dp(12), dp(12), dp(4));
+                list.addView(header);
+                continue;
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(9), dp(10), dp(9));
+            row.addView(iconView(entry.iconRes, "accent", 20, false));
+            TextView label = new TextView(this);
+            label.setText(entry.label);
+            label.setTextSize(14);
+            label.setTextColor(theme.text);
+            label.setSingleLine(true);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setPadding(dp(12), 0, dp(8), 0);
+            row.addView(label, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (entry.checked != null) {
+                // Fixed-width check slot: checkmark when ON, empty when OFF.
+                FrameLayout slot = new FrameLayout(this);
+                slot.setLayoutParams(new LinearLayout.LayoutParams(dp(24), dp(24)));
+                if (entry.checked) {
+                    ImageView check = iconView(R.drawable.ic_check,
+                            "accent", 20, false);
+                    FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
+                            dp(20), dp(20), Gravity.CENTER);
+                    slot.addView(check, cp);
+                }
+                row.addView(slot);
+            }
+            row.setOnClickListener(v -> {
+                popup.dismiss();
+                if (entry.action != null) entry.action.run();
+            });
+            list.addView(row);
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+        int width = dp(272);
+        int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels
+                * 0.78f);
+        list.measure(View.MeasureSpec.makeMeasureSpec(width,
+                        View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,
+                        View.MeasureSpec.UNSPECIFIED));
+        int height = Math.min(list.getMeasuredHeight(), maxHeight);
+        popup.setContentView(scroll);
+        popup.setWidth(width);
+        popup.setHeight(height);
+        popup.setFocusable(true);
+        popup.setOutsideTouchable(true);
+        popup.setBackgroundDrawable(roundedBg(theme.surface, 14));
+        popup.setElevation(dp(8));
+
+        int[] location = new int[2];
+        anchor.getLocationOnScreen(location);
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int x = alignLeft ? location[0]
+                : location[0] + anchor.getWidth() - width;
+        x = Math.max(dp(8), Math.min(x, screenWidth - width - dp(8)));
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int y = location[1] + anchor.getHeight() + dp(4);
+        if (y + height > screenHeight - dp(8)) {
+            int above = location[1] - height - dp(4);
+            y = above >= dp(8) ? above
+                    : Math.max(dp(8), screenHeight - height - dp(8));
+        }
+        popup.showAtLocation(root, Gravity.TOP | Gravity.START, x, y);
     }
 
     private void showFileMenu(View anchor) {
-        popup(anchor, new String[]{
-                "New file", "Open file", "Save", "Save as", "Reload from disk",
-                "Rename", "Share", "Properties", "Close tab"}, null, choice -> {
-            if (active == null) return;
-            switch (choice) {
-                case "New file": newUntitled(); break;
-                case "Open file": openFilePicker(); break;
-                case "Save": saveDocument(active, null); break;
-                case "Save as": saveAs(active); break;
-                case "Reload from disk": reloadDocument(active); break;
-                case "Rename": renameDocument(active); break;
-                case "Share": shareDocument(active); break;
-                case "Properties": showProperties(active); break;
-                case "Close tab": requestClose(active); break;
-                default: break;
-            }
-        });
+        if (active == null) return;
+        Document doc = active;
+        List<MenuEntry> items = new ArrayList<>();
+        items.add(MenuEntry.item(R.drawable.ic_new_file, "New file",
+                this::newUntitled));
+        items.add(MenuEntry.item(R.drawable.ic_folder_open, "Open file",
+                this::showFileStation));
+        items.add(MenuEntry.item(R.drawable.ic_save, "Save",
+                () -> saveDocument(doc, null)));
+        items.add(MenuEntry.item(R.drawable.ic_save_as, "Save as",
+                () -> saveAs(doc)));
+        items.add(MenuEntry.item(R.drawable.ic_reload, "Reload from disk",
+                () -> reloadDocument(doc)));
+        items.add(MenuEntry.item(R.drawable.ic_edit, "Rename",
+                () -> renameDocument(doc)));
+        items.add(MenuEntry.item(R.drawable.ic_share, "Share",
+                () -> shareDocument(doc)));
+        items.add(MenuEntry.item(R.drawable.ic_properties, "Properties",
+                () -> showProperties(doc)));
+        items.add(MenuEntry.item(R.drawable.ic_close, "Close tab",
+                () -> requestClose(doc)));
+        showAnchoredMenu(anchor, items);
     }
 
     private void showEditMenu(View anchor) {
-        popup(anchor, new String[]{
-                "Undo", "Redo", "Cut", "Copy", "Paste", "Select all",
-                "Insert color", "Insert date/time"}, null, choice -> {
-            if (active == null) return;
-            switch (choice) {
-                case "Undo": active.editor.undo(); break;
-                case "Redo": active.editor.redo(); break;
-                case "Cut": cutSelection(); break;
-                case "Copy": copySelection(); break;
-                case "Paste": insertAtCursor(clipboardText()); break;
-                case "Select all":
-                    active.editor.dispatchKeyEvent(new KeyEvent(0, 0,
-                            KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0,
-                            KeyEvent.META_CTRL_ON));
-                    break;
-                case "Insert color": showInsertColor(); break;
-                case "Insert date/time":
-                    insertAtCursor(new SimpleDateFormat(
-                            "yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
-                    break;
-                default: break;
-            }
-        });
+        if (active == null) return;
+        Document doc = active;
+        List<MenuEntry> items = new ArrayList<>();
+        items.add(MenuEntry.item(R.drawable.ic_undo, "Undo",
+                () -> doc.editor.undo()));
+        items.add(MenuEntry.item(R.drawable.ic_redo, "Redo",
+                () -> doc.editor.redo()));
+        items.add(MenuEntry.item(R.drawable.ic_cut, "Cut", this::cutSelection));
+        items.add(MenuEntry.item(R.drawable.ic_copy, "Copy", this::copySelection));
+        items.add(MenuEntry.item(R.drawable.ic_paste, "Paste",
+                () -> insertAtCursor(clipboardText())));
+        items.add(MenuEntry.item(R.drawable.ic_select_all, "Select all",
+                () -> doc.editor.dispatchKeyEvent(new KeyEvent(0, 0,
+                        KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A, 0,
+                        KeyEvent.META_CTRL_ON))));
+        items.add(MenuEntry.item(R.drawable.ic_palette, "Insert color",
+                this::showInsertColor));
+        items.add(MenuEntry.item(R.drawable.ic_calendar, "Insert date/time",
+                () -> insertAtCursor(new SimpleDateFormat(
+                        "yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))));
+        showAnchoredMenu(anchor, items);
     }
 
     private void showToolsMenu(View anchor) {
-        Set<String> checked = new LinkedHashSet<>();
-        if (settings.wordWrap()) checked.add("Word wrap");
-        if (settings.lineNumbers()) checked.add("Line numbers");
-        if (active != null && active.readOnly) checked.add("Read only");
-        popup(anchor, new String[]{
-                "Search & replace", "Go to line", "Syntax",
-                "Word wrap", "Read only", "Line numbers",
-                "Font size +", "Font size -",
-                "Format JSON", "Sort lines", "Remove duplicate lines",
-                "Trim trailing spaces", "Uppercase", "Lowercase",
-                "Statistics", "Settings", "About"}, checked, choice -> {
-            if (active == null) return;
-            switch (choice) {
-                case "Search & replace": showSearch(); break;
-                case "Go to line": showGoToLine(); break;
-                case "Syntax": showSyntaxPicker(); break;
-                case "Word wrap":
+        if (active == null) return;
+        Document doc = active;
+        List<MenuEntry> items = new ArrayList<>();
+        items.add(MenuEntry.header("Tools"));
+        items.add(MenuEntry.item(R.drawable.ic_search, "Search & replace",
+                this::showSearch));
+        items.add(MenuEntry.item(R.drawable.ic_hash, "Go to line",
+                this::showGoToLine));
+        items.add(MenuEntry.item(R.drawable.ic_code, "Syntax",
+                () -> showSyntaxPicker(anchor)));
+        items.add(MenuEntry.item(R.drawable.ic_properties, "Format JSON",
+                this::formatJson));
+        items.add(MenuEntry.item(R.drawable.ic_sort, "Sort lines",
+                this::sortLines));
+        items.add(MenuEntry.item(R.drawable.ic_dedupe,
+                "Remove duplicate lines", this::removeDuplicateLines));
+        items.add(MenuEntry.item(R.drawable.ic_trim, "Trim trailing spaces",
+                this::trimTrailingSpaces));
+        items.add(MenuEntry.item(R.drawable.ic_case, "Uppercase",
+                () -> changeCase(true)));
+        items.add(MenuEntry.item(R.drawable.ic_case, "Lowercase",
+                () -> changeCase(false)));
+        items.add(MenuEntry.item(R.drawable.ic_palette, "Insert color",
+                this::showInsertColor));
+        items.add(MenuEntry.item(R.drawable.ic_calendar, "Insert date/time",
+                () -> insertAtCursor(new SimpleDateFormat(
+                        "yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))));
+        items.add(MenuEntry.item(R.drawable.ic_chart, "Statistics",
+                () -> showProperties(doc)));
+        items.add(MenuEntry.header("View"));
+        items.add(MenuEntry.toggle(R.drawable.ic_wrap, "Word wrap",
+                settings.wordWrap(), () -> {
                     settings.setWordWrap(!settings.wordWrap());
                     applySettingsToEditors();
-                    break;
-                case "Read only":
-                    active.readOnly = !active.readOnly;
-                    active.editor.setEditable(!active.readOnly && !active.hexPreview);
-                    updateStatus();
-                    break;
-                case "Line numbers":
+                }));
+        items.add(MenuEntry.toggle(R.drawable.ic_hash, "Line numbers",
+                settings.lineNumbers(), () -> {
                     settings.setLineNumbers(!settings.lineNumbers());
                     applySettingsToEditors();
-                    break;
-                case "Font size +": changeFontSize(1f); break;
-                case "Font size -": changeFontSize(-1f); break;
-                case "Format JSON": formatJson(); break;
-                case "Sort lines": sortLines(); break;
-                case "Remove duplicate lines": removeDuplicateLines(); break;
-                case "Trim trailing spaces": trimTrailingSpaces(); break;
-                case "Uppercase": changeCase(true); break;
-                case "Lowercase": changeCase(false); break;
-                case "Statistics": showProperties(active); break;
-                case "Settings": showSettings(); break;
-                case "About": showAbout(); break;
-                default: break;
-            }
-        });
+                }));
+        items.add(MenuEntry.toggle(R.drawable.ic_eye, "Read only",
+                doc.readOnly, () -> {
+                    doc.readOnly = !doc.readOnly;
+                    doc.editor.setEditable(!doc.readOnly && !doc.hexPreview);
+                    updateStatus();
+                }));
+        items.add(MenuEntry.toggle(R.drawable.ic_whitespace, "Show whitespace",
+                settings.showWhitespace(), () -> {
+                    settings.setShowWhitespace(!settings.showWhitespace());
+                    applySettingsToEditors();
+                }));
+        items.add(MenuEntry.item(R.drawable.ic_font,
+                "Font size: " + (int) settings.fontSize() + "sp",
+                () -> showFontSizeMenu(anchor)));
+        showAnchoredMenu(anchor, items);
+    }
+
+    private void showFontSizeMenu(View anchor) {
+        List<MenuEntry> items = new ArrayList<>();
+        items.add(MenuEntry.header("Font size"));
+        for (int size = 11; size <= 20; size++) {
+            final int value = size;
+            items.add(MenuEntry.toggle(R.drawable.ic_font, value + "sp",
+                    (int) settings.fontSize() == value, () -> {
+                        settings.setFontSize(value);
+                        applySettingsToEditors();
+                        toast("Font size " + value + "sp");
+                    }));
+        }
+        showAnchoredMenu(anchor, items);
     }
 
     private void changeFontSize(float delta) {
@@ -1305,6 +1570,23 @@ public class MainActivity extends Activity {
                 rebuildTabs();
                 updateStatus();
                 saveSession();
+            }
+        } else if (requestCode == REQ_TREE && data.getData() != null) {
+            Uri treeUri = data.getData();
+            takePersistable(treeUri);
+            settings.setStorageTreeUri(treeUri.toString());
+            settings.setStorageLastFolder("");
+            fsAtHome = false;
+            fsStack.clear();
+            fsStack.add(new String[]{
+                    DocumentsContract.getTreeDocumentId(treeUri),
+                    "Internal Storage"});
+            fsFilter = "";
+            if ("storage".equals(currentPanel)) {
+                showStorageManager();
+                toast("Storage folder granted");
+            } else {
+                showFileStation();
             }
         } else if (requestCode == REQ_BACKUP_SETTINGS && data.getData() != null) {
             writeTextToUri(data.getData(), settings.toJson(), "Settings backed up");
@@ -1756,21 +2038,23 @@ public class MainActivity extends Activity {
         settings.setSessionUris(sb.toString());
     }
 
-    private void restoreSessionOrNew() {
-        if (settings.resumeSession()) {
-            String stored = settings.sessionUris();
-            if (!stored.isEmpty()) {
-                Set<String> seen = new LinkedHashSet<>(
-                        Arrays.asList(stored.split("\n")));
-                for (String uri : seen) {
-                    if (!uri.trim().isEmpty()) {
-                        openUri(Uri.parse(uri.trim()), false);
-                    }
-                }
-                if (!seen.isEmpty()) return;
+    private void restoreSessionTabs() {
+        if (!settings.resumeSession()) return;
+        String stored = settings.sessionUris();
+        if (stored.isEmpty()) return;
+        // Skip files already restored as unsaved drafts.
+        Set<String> draftUris = new LinkedHashSet<>();
+        for (Document doc : docs) {
+            if (doc.uri != null) draftUris.add(doc.uri.toString());
+        }
+        Set<String> seen = new LinkedHashSet<>(
+                Arrays.asList(stored.split("\n")));
+        for (String uri : seen) {
+            String trimmed = uri.trim();
+            if (!trimmed.isEmpty() && !draftUris.contains(trimmed)) {
+                openUri(Uri.parse(trimmed), false);
             }
         }
-        newUntitled();
     }
 
     // ------------------------------------------------------------------
@@ -1894,23 +2178,20 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void showSyntaxPicker() {
+    private void showSyntaxPicker(View anchor) {
         if (active == null) return;
-        String[] names = new String[Languages.ALL.size()];
-        int checked = 0;
-        for (int i = 0; i < Languages.ALL.size(); i++) {
-            names[i] = Languages.ALL.get(i).name;
-            if (Languages.ALL.get(i).id.equals(active.languageId)) checked = i;
+        Document doc = active;
+        List<MenuEntry> items = new ArrayList<>();
+        items.add(MenuEntry.header("Syntax"));
+        for (Languages.Lang language : Languages.ALL) {
+            items.add(MenuEntry.toggle(R.drawable.ic_code, language.name,
+                    language.id.equals(doc.languageId), () -> {
+                        doc.languageId = language.id;
+                        applyLanguage(doc);
+                        updateStatus();
+                    }));
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Syntax")
-                .setSingleChoiceItems(names, checked, (d, which) -> {
-                    active.languageId = Languages.ALL.get(which).id;
-                    applyLanguage(active);
-                    updateStatus();
-                    d.dismiss();
-                })
-                .show();
+        showAnchoredMenu(anchor, items);
     }
 
     private void showInsertColor() {
@@ -2050,167 +2331,370 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showProperties(Document doc) {
-        String text = doc.editor.getText().toString();
-        int lines = doc.editor.getText().getLineCount();
-        int chars = text.length();
-        int words = text.trim().isEmpty()
-                ? 0 : text.trim().split("\\s+").length;
-        long bytes = doc.sizeBytes >= 0 ? doc.sizeBytes
-                : FileIO.encode(text, doc.encoding, doc.bom, doc.lineEnding).length;
-        String message = "Name: " + doc.name
-                + "\nLocation: " + (doc.uri == null ? "Not saved yet" : doc.uri)
-                + "\nSize: " + bytes + " bytes"
-                + "\nLines: " + lines
-                + "\nCharacters: " + chars
-                + "\nWords: " + words
-                + "\nLanguage: " + Languages.byId(doc.languageId).name
-                + "\nEncoding: " + doc.encoding + (doc.bom ? " (BOM)" : "")
-                + "\nLine ending: " + doc.lineEnding
-                + "\nState: " + (doc.hexPreview ? "Hex preview (read-only)"
-                        : doc.dirty ? "Unsaved changes" : "Saved");
-        showMessage("Properties", message);
+
+    // ------------------------------------------------------------------
+    // Full-screen panels: Settings, About, Help, Storage Manager,
+    // File Station, Properties. Own container, never floating dialogs.
+    // ------------------------------------------------------------------
+
+    private void buildPanelOverlay() {
+        panelOverlay = new LinearLayout(this);
+        panelOverlay.setOrientation(LinearLayout.VERTICAL);
+        panelOverlay.setVisibility(View.GONE);
+        panelOverlay.setBackgroundColor(theme.bg);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), 0, dp(4), 0);
+        header.setBackgroundColor(theme.surface);
+        header.setTag("panelHeader");
+        themedSurfaces.add(header);
+        header.addView(iconButton(R.drawable.ic_back, "Back", "text",
+                v -> onBackPressed()));
+        panelTitle = label("", 16, "text");
+        panelTitle.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        panelTitle.setSingleLine(true);
+        panelTitle.setEllipsize(TextUtils.TruncateAt.END);
+        header.addView(panelTitle, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        panelActions = new LinearLayout(this);
+        panelActions.setOrientation(LinearLayout.HORIZONTAL);
+        panelActions.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(panelActions);
+        panelOverlay.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
+
+        ScrollView scroll = new ScrollView(this);
+        panelContent = new LinearLayout(this);
+        panelContent.setOrientation(LinearLayout.VERTICAL);
+        panelContent.setPadding(dp(16), dp(12), dp(16), dp(24));
+        scroll.addView(panelContent);
+        panelOverlay.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(panelOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    // ------------------------------------------------------------------
-    // Settings, help, about
-    // ------------------------------------------------------------------
+    /**
+     * Open a full-screen panel. The builder fills panelContent and may add
+     * header action icons; it is re-run on theme change.
+     */
+    private void openPanel(String id, String title, Runnable builder) {
+        currentPanel = id;
+        panelRebuilder = builder;
+        panelTitle.setText(title);
+        panelOverlay.setBackgroundColor(theme.bg);
+        panelOverlay.setVisibility(View.VISIBLE);
+        panelOverlay.bringToFront();
+        builder.run();
+    }
+
+    private void closePanel() {
+        currentPanel = null;
+        panelRebuilder = null;
+        panelBackOverride = null;
+        panelOverlay.setVisibility(View.GONE);
+        if (active != null) active.editor.requestFocus();
+    }
+
+    private void clearPanel() {
+        panelContent.removeAllViews();
+        panelActions.removeAllViews();
+    }
+
+    private TextView panelSection(String text) {
+        TextView view = new TextView(this);
+        view.setText(text.toUpperCase(Locale.US));
+        view.setTextSize(11);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setTextColor(theme.accentText);
+        view.setPadding(dp(4), dp(18), dp(4), dp(6));
+        panelContent.addView(view);
+        return view;
+    }
+
+    /** Rounded card group inside a panel. */
+    private LinearLayout panelCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundedBg(theme.surface, 14));
+        card.setPadding(dp(6), dp(4), dp(6), dp(4));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, 0, 0, dp(4));
+        panelContent.addView(card, params);
+        return card;
+    }
+
+    private LinearLayout panelRowBase(LinearLayout card, int iconRes,
+                                      String label, String sub) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+        if (iconRes != 0) row.addView(iconView(iconRes, "accent", 22, false));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(iconRes != 0 ? dp(14) : 0, 0, dp(8), 0);
+        TextView title = new TextView(this);
+        title.setText(label);
+        title.setTextSize(14);
+        title.setTextColor(theme.text);
+        texts.addView(title);
+        if (sub != null && !sub.isEmpty()) {
+            TextView subtitle = new TextView(this);
+            subtitle.setText(sub);
+            subtitle.setTextSize(12);
+            subtitle.setTextColor(theme.muted);
+            texts.addView(subtitle);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(row);
+        return row;
+    }
+
+    private void panelActionRow(LinearLayout card, int iconRes, String label,
+                                String sub, String value,
+                                View.OnClickListener listener) {
+        LinearLayout row = panelRowBase(card, iconRes, label, sub);
+        if (value != null && !value.isEmpty()) {
+            TextView valueView = new TextView(this);
+            valueView.setText(value);
+            valueView.setTextSize(13);
+            valueView.setTextColor(theme.muted);
+            valueView.setSingleLine(true);
+            valueView.setEllipsize(TextUtils.TruncateAt.END);
+            valueView.setMaxWidth(dp(150));
+            row.addView(valueView);
+        }
+        if (listener != null) {
+            row.addView(iconView(R.drawable.ic_chevron_right, "muted", 18,
+                    false));
+            row.setOnClickListener(listener);
+        }
+    }
+
+    private void panelSwitchRow(LinearLayout card, int iconRes, String label,
+                                String sub, boolean initial,
+                                java.util.function.Consumer<Boolean> onChange) {
+        LinearLayout row = panelRowBase(card, iconRes, label, sub);
+        Switch toggle = new Switch(this);
+        toggle.setChecked(initial);
+        toggle.setOnCheckedChangeListener((v, checked) ->
+                onChange.accept(checked));
+        row.addView(toggle);
+        row.setOnClickListener(v -> toggle.setChecked(!toggle.isChecked()));
+    }
+
+    private void panelInfoRow(LinearLayout card, int iconRes, String label,
+                              String sub) {
+        panelRowBase(card, iconRes, label, sub);
+    }
+
+    private void showProperties(Document doc) {
+        openPanel("properties", "Properties", () -> {
+            clearPanel();
+            String text = doc.editor.getText().toString();
+            int lines = doc.editor.getText().getLineCount();
+            int chars = text.length();
+            int words = text.trim().isEmpty()
+                    ? 0 : text.trim().split("\\s+").length;
+            long bytes = doc.sizeBytes >= 0 ? doc.sizeBytes
+                    : FileIO.encode(text, doc.encoding, doc.bom,
+                            doc.lineEnding).length;
+
+            panelSection("File");
+            LinearLayout file = panelCard();
+            panelActionRow(file, R.drawable.ic_file, doc.name,
+                    doc.uri == null ? "Not saved yet" : doc.uri.toString(),
+                    null, doc.uri == null ? null : v -> {
+                        copyToClipboard("File location", doc.uri.toString());
+                        toast("Location copied");
+                    });
+            panelActionRow(file, R.drawable.ic_storage, "Size", null,
+                    formatBytes(bytes), null);
+            panelActionRow(file, R.drawable.ic_code, "Language", null,
+                    Languages.byId(doc.languageId).name, null);
+            panelActionRow(file, R.drawable.ic_properties, "Encoding", null,
+                    doc.encoding + (doc.bom ? " (BOM)" : ""), null);
+            panelActionRow(file, R.drawable.ic_wrap, "Line ending", null,
+                    doc.lineEnding, null);
+            panelActionRow(file, R.drawable.ic_eye, "State", null,
+                    doc.hexPreview ? "Hex preview (read-only)"
+                            : doc.readOnly ? "Read only"
+                            : doc.dirty ? "Unsaved changes" : "Saved", null);
+
+            panelSection("Statistics");
+            LinearLayout stats = panelCard();
+            panelActionRow(stats, R.drawable.ic_hash, "Lines", null,
+                    String.valueOf(lines), null);
+            panelActionRow(stats, R.drawable.ic_font, "Characters", null,
+                    String.valueOf(chars), null);
+            panelActionRow(stats, R.drawable.ic_properties, "Words", null,
+                    String.valueOf(words), null);
+        });
+    }
+
+    private String formatBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) {
+            return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        }
+        return String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024));
+    }
 
     private void showSettings() {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(20), dp(12), dp(20), dp(20));
-        scroll.addView(list);
+        openPanel("settings", "Settings", () -> {
+            clearPanel();
 
-        list.addView(settingsHeader("Theme"));
-        LinearLayout themeRow = new LinearLayout(this);
-        themeRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] modes = {
-                {Settings.THEME_SYSTEM, "System"},
-                {Settings.THEME_LIGHT, "Light"},
-                {Settings.THEME_DARK, "Dark"}};
-        List<Button> themeButtons = new ArrayList<>();
-        for (String[] mode : modes) {
-            Button button = new Button(this);
-            button.setText(mode[1]);
-            button.setAllCaps(false);
-            themeButtons.add(button);
-            button.setOnClickListener(v -> {
-                settings.setThemeMode(mode[0]);
-                theme = Theme.of(resolveDark());
-                applyChromeTheme();
-                for (Document doc : docs) applyLanguage(doc);
-                for (int i = 0; i < modes.length; i++) {
-                    styleSegment(themeButtons.get(i),
-                            modes[i][0].equals(settings.themeMode()));
-                }
-            });
-            themeRow.addView(button, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
-        for (int i = 0; i < modes.length; i++) {
-            styleSegment(themeButtons.get(i),
-                    modes[i][0].equals(settings.themeMode()));
-        }
-        list.addView(themeRow);
-        TextView themeNote = new TextView(this);
-        themeNote.setText("Violet #7C3AED is the same brand color in light and dark.");
-        themeNote.setTextSize(12);
-        themeNote.setTextColor(theme.muted);
-        list.addView(themeNote);
-
-        list.addView(settingsHeader("Editor"));
-        LinearLayout fontRow = new LinearLayout(this);
-        fontRow.setOrientation(LinearLayout.HORIZONTAL);
-        fontRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView fontLabel = new TextView(this);
-        fontLabel.setText("Font size");
-        fontLabel.setTextColor(theme.text);
-        fontLabel.setTextSize(15);
-        fontRow.addView(fontLabel, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView fontValue = new TextView(this);
-        fontValue.setText((int) settings.fontSize() + "sp");
-        fontValue.setTextColor(theme.accentText);
-        Button fontMinus = barButton("-", v -> {
-            changeFontSize(-1f);
-            fontValue.setText((int) settings.fontSize() + "sp");
-        });
-        Button fontPlus = barButton("+", v -> {
-            changeFontSize(1f);
-            fontValue.setText((int) settings.fontSize() + "sp");
-        });
-        fontRow.addView(fontMinus);
-        fontRow.addView(fontValue);
-        fontRow.addView(fontPlus);
-        list.addView(fontRow);
-
-        list.addView(settingsSwitch("Word wrap", settings.wordWrap(), value -> {
-            settings.setWordWrap(value);
-            applySettingsToEditors();
-        }));
-        list.addView(settingsSwitch("Line numbers", settings.lineNumbers(), value -> {
-            settings.setLineNumbers(value);
-            applySettingsToEditors();
-        }));
-        list.addView(settingsSwitch("Show whitespace", settings.showWhitespace(), value -> {
-            settings.setShowWhitespace(value);
-            applySettingsToEditors();
-        }));
-
-        list.addView(settingsHeader("Files"));
-        list.addView(settingsSwitch("Autosave drafts", settings.autosaveDraft(),
-                value -> settings.setAutosaveDraft(value)));
-        Button interval = settingsButton(
-                "Draft interval: " + settings.autosaveIntervalSec() + "s", v -> {
-                    int current = settings.autosaveIntervalSec();
-                    int next = current < 30 ? 30 : current < 60 ? 60
-                            : current < 120 ? 120 : 15;
-                    settings.setAutosaveIntervalSec(next);
-                    ((Button) v).setText("Draft interval: " + next + "s");
+            panelSection("Appearance");
+            LinearLayout appearance = panelCard();
+            panelRowBase(appearance, R.drawable.ic_palette, "Theme",
+                    "Violet is the same in light and dark");
+            LinearLayout segments = new LinearLayout(this);
+            segments.setOrientation(LinearLayout.HORIZONTAL);
+            String[][] modes = {
+                    {Settings.THEME_SYSTEM, "System"},
+                    {Settings.THEME_LIGHT, "Light"},
+                    {Settings.THEME_DARK, "Dark"}};
+            List<Button> themeButtons = new ArrayList<>();
+            for (String[] mode : modes) {
+                Button button = new Button(this);
+                button.setText(mode[1]);
+                button.setTextSize(13);
+                button.setAllCaps(false);
+                button.setMinWidth(0);
+                button.setMinimumWidth(0);
+                button.setPadding(dp(10), 0, dp(10), 0);
+                themeButtons.add(button);
+                button.setOnClickListener(v -> {
+                    settings.setThemeMode(mode[0]);
+                    theme = Theme.of(resolveDark());
+                    for (Document doc : docs) applyLanguage(doc);
+                    applyChromeTheme(); // rebuilds this panel too
                 });
-        list.addView(interval);
-        list.addView(settingsSwitch("Resume session", settings.resumeSession(),
-                value -> settings.setResumeSession(value)));
-        Button encoding = settingsButton(
-                "New file encoding: " + settings.defaultEncoding(), v -> {
-                    String current = settings.defaultEncoding();
-                    String next = "UTF-8".equals(current) ? "UTF-16LE"
-                            : "UTF-16LE".equals(current) ? "windows-1252" : "UTF-8";
-                    settings.setDefaultEncoding(next);
-                    ((Button) v).setText("New file encoding: " + next);
-                });
-        list.addView(encoding);
-
-        list.addView(settingsHeader("Backup"));
-        list.addView(settingsButton("Backup settings to file", v -> {
-            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/json");
-            intent.putExtra(Intent.EXTRA_TITLE, "justedit-settings.json");
-            try {
-                startActivityForResult(intent, REQ_BACKUP_SETTINGS);
-            } catch (Exception e) {
-                toast("No file picker available: " + e.getMessage());
+                LinearLayout.LayoutParams segmentParams =
+                        new LinearLayout.LayoutParams(0, dp(38), 1f);
+                segmentParams.setMargins(dp(3), 0, dp(3), 0);
+                segments.addView(button, segmentParams);
             }
-        }));
-        list.addView(settingsButton("Restore settings from file", v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("*/*");
-            try {
-                startActivityForResult(intent, REQ_RESTORE_SETTINGS);
-            } catch (Exception e) {
-                toast("No file picker available: " + e.getMessage());
+            for (int i = 0; i < modes.length; i++) {
+                styleSegment(themeButtons.get(i),
+                        modes[i][0].equals(settings.themeMode()));
             }
-        }));
+            segments.setPadding(dp(40), 0, dp(10), dp(10));
+            appearance.addView(segments);
 
-        new AlertDialog.Builder(this)
-                .setTitle("Settings")
-                .setView(scroll)
-                .setPositiveButton("Done", null)
-                .show();
+            panelSection("Editor");
+            LinearLayout editor = panelCard();
+            LinearLayout fontRow = panelRowBase(editor, R.drawable.ic_font,
+                    "Font size", "Editor text size");
+            TextView fontValue = new TextView(this);
+            fontValue.setText((int) settings.fontSize() + "sp");
+            fontValue.setTextSize(14);
+            fontValue.setTextColor(theme.accentText);
+            fontRow.addView(iconButton(R.drawable.ic_down, "Smaller font",
+                    "text", v -> {
+                        changeFontSize(-1f);
+                        fontValue.setText((int) settings.fontSize() + "sp");
+                    }, false));
+            fontRow.addView(fontValue);
+            fontRow.addView(iconButton(R.drawable.ic_up, "Larger font",
+                    "text", v -> {
+                        changeFontSize(1f);
+                        fontValue.setText((int) settings.fontSize() + "sp");
+                    }, false));
+            panelSwitchRow(editor, R.drawable.ic_wrap, "Word wrap",
+                    "Wrap long lines to the screen", settings.wordWrap(),
+                    value -> {
+                        settings.setWordWrap(value);
+                        applySettingsToEditors();
+                    });
+            panelSwitchRow(editor, R.drawable.ic_hash, "Line numbers",
+                    "Show the line number gutter", settings.lineNumbers(),
+                    value -> {
+                        settings.setLineNumbers(value);
+                        applySettingsToEditors();
+                    });
+            panelSwitchRow(editor, R.drawable.ic_whitespace, "Show whitespace",
+                    "Draw spaces and line separators",
+                    settings.showWhitespace(), value -> {
+                        settings.setShowWhitespace(value);
+                        applySettingsToEditors();
+                    });
+
+            panelSection("Files");
+            LinearLayout files = panelCard();
+            panelSwitchRow(files, R.drawable.ic_save, "Autosave drafts",
+                    "Save unsaved tabs while editing; leaving always keeps "
+                            + "them and they restore silently",
+                    settings.autosaveDraft(),
+                    value -> settings.setAutosaveDraft(value));
+            panelActionRow(files, R.drawable.ic_recent, "Draft interval",
+                    "How often drafts save while editing",
+                    settings.autosaveIntervalSec() + "s", v -> {
+                        int current = settings.autosaveIntervalSec();
+                        int next = current < 30 ? 30 : current < 60 ? 60
+                                : current < 120 ? 120 : 15;
+                        settings.setAutosaveIntervalSec(next);
+                        showSettings();
+                    });
+            panelSwitchRow(files, R.drawable.ic_reload, "Resume session",
+                    "Reopen clean files from last time",
+                    settings.resumeSession(),
+                    value -> settings.setResumeSession(value));
+            panelActionRow(files, R.drawable.ic_properties,
+                    "New file encoding", null, settings.defaultEncoding(),
+                    v -> {
+                        String current = settings.defaultEncoding();
+                        String next = "UTF-8".equals(current) ? "UTF-16LE"
+                                : "UTF-16LE".equals(current)
+                                        ? "windows-1252" : "UTF-8";
+                        settings.setDefaultEncoding(next);
+                        showSettings();
+                    });
+            panelActionRow(files, R.drawable.ic_storage, "Storage Manager",
+                    "Folder access, drafts, cache", null,
+                    v -> showStorageManager());
+
+            panelSection("Backup");
+            LinearLayout backup = panelCard();
+            panelActionRow(backup, R.drawable.ic_backup,
+                    "Backup settings to file", null, null,
+                    v -> backupSettings());
+            panelActionRow(backup, R.drawable.ic_restore,
+                    "Restore settings from file", null, null,
+                    v -> restoreSettings());
+        });
+    }
+
+    private void backupSettings() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "justedit-settings.json");
+        try {
+            startActivityForResult(intent, REQ_BACKUP_SETTINGS);
+        } catch (Exception e) {
+            toast("No file picker available: " + e.getMessage());
+        }
+    }
+
+    private void restoreSettings() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQ_RESTORE_SETTINGS);
+        } catch (Exception e) {
+            toast("No file picker available: " + e.getMessage());
+        }
     }
 
     private void styleSegment(Button button, boolean selected) {
@@ -2223,73 +2707,902 @@ public class MainActivity extends Activity {
         }
     }
 
-    private TextView settingsHeader(String text) {
-        TextView view = new TextView(this);
-        view.setText(text.toUpperCase(Locale.US));
-        view.setTextSize(11);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
-        view.setTextColor(theme.accentText);
-        view.setPadding(0, dp(18), 0, dp(6));
-        return view;
-    }
-
-    private View settingsSwitch(String text, boolean initial,
-                                java.util.function.Consumer<Boolean> onChange) {
-        Switch toggle = new Switch(this);
-        toggle.setText(text);
-        toggle.setTextSize(15);
-        toggle.setTextColor(theme.text);
-        toggle.setChecked(initial);
-        toggle.setPadding(0, dp(8), 0, dp(8));
-        toggle.setOnCheckedChangeListener((v, checked) -> onChange.accept(checked));
-        return toggle;
-    }
-
-    private Button settingsButton(String text, View.OnClickListener listener) {
-        Button button = new Button(this);
-        button.setText(text);
-        button.setTextSize(15);
-        button.setAllCaps(false);
-        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        button.setBackgroundColor(Color.TRANSPARENT);
-        button.setTextColor(theme.text);
-        button.setPadding(0, dp(10), 0, dp(10));
-        button.setOnClickListener(listener);
-        return button;
-    }
-
     private void showHelp() {
-        showMessage("Help & shortcuts",
-                "Open files with the Open button or from any file manager "
-                        + "(choose JustEdit). Files are accessed only through "
-                        + "the system picker - JustEdit never asks for "
-                        + "all-files access.\n\n"
-                        + "Keyboard: Ctrl+S save, Ctrl+O open, Ctrl+N new tab, "
-                        + "Ctrl+F find, Ctrl+Z undo, Ctrl+Y redo.\n\n"
-                        + "Encoding, BOM and LF/CRLF line endings are detected "
-                        + "on open and preserved on save. Binary files open "
-                        + "as a read-only hex preview, never as editable text.\n\n"
-                        + "Files over 10 MB use Large mode (word wrap and "
-                        + "autocomplete off). V0.1 opens files up to 50 MB.\n\n"
-                        + "Unsaved tabs are kept as private drafts and offered "
-                        + "for restore on next launch.");
+        openPanel("help", "Help & shortcuts", () -> {
+            clearPanel();
+            panelSection("File Station");
+            LinearLayout station = panelCard();
+            panelInfoRow(station, R.drawable.ic_folder_open,
+                    "Your own file browser",
+                    "Open file opens the File Station. Grant a storage "
+                            + "folder once and browse it inside JustEdit - "
+                            + "folders first, search, pin, rename, delete, "
+                            + "new file and new folder. The system picker "
+                            + "stays available as a fallback.");
+            panelInfoRow(station, R.drawable.ic_storage, "No broad access",
+                    "JustEdit never asks for all-files access. It only "
+                            + "sees folders and files you grant.");
+            panelSection("Editing");
+            LinearLayout editing = panelCard();
+            panelInfoRow(editing, R.drawable.ic_code, "Keyboard shortcuts",
+                    "Ctrl+S save, Ctrl+O open, Ctrl+N new tab, Ctrl+F find, "
+                            + "Ctrl+Z undo, Ctrl+Y redo.");
+            panelInfoRow(editing, R.drawable.ic_search, "Search & replace",
+                    "Case-sensitive and regex options in the search bar. "
+                            + "Checkmarks in the tools menu show the real "
+                            + "Word wrap / Line numbers / Read only / "
+                            + "Show whitespace state.");
+            panelInfoRow(editing, R.drawable.ic_save, "Nothing gets lost",
+                    "Leaving the app keeps every tab. Unsaved work "
+                            + "restores silently next launch - no questions, "
+                            + "exactly as you left it.");
+            panelSection("Accuracy");
+            LinearLayout accuracy = panelCard();
+            panelInfoRow(accuracy, R.drawable.ic_properties,
+                    "Encoding is preserved",
+                    "UTF-8, UTF-16LE/BE and windows-1252, BOM and LF/CRLF "
+                            + "line endings are detected on open and "
+                            + "written back unchanged on save.");
+            panelInfoRow(accuracy, R.drawable.ic_eye, "Binary stays binary",
+                    "Binary files open as a read-only hex preview, never "
+                            + "as editable text that could corrupt them.");
+            panelInfoRow(accuracy, R.drawable.ic_chart, "Large files",
+                    "Over 10 MB uses Large mode (word wrap and "
+                            + "autocomplete off). Files up to 50 MB open.");
+        });
     }
 
     private void showAbout() {
-        showMessage("About JustEdit",
-                "JustEdit V0.1.0\n"
-                        + "Powered by J4K iTeach, Inc.\n\n"
-                        + "A fast, stable text and code editor for Android. "
-                        + "No ads, no trackers, works offline. Your files "
-                        + "never leave your device.\n\n"
-                        + "Editor engine: Sora Editor by Rosemoe, licensed "
-                        + "under LGPL-2.1. Syntax highlighting uses TextMate "
-                        + "grammars written for JustEdit.\n\n"
-                        + "Package: com.j4k.justedit");
+        openPanel("about", "About", () -> {
+            clearPanel();
+            LinearLayout hero = new LinearLayout(this);
+            hero.setOrientation(LinearLayout.VERTICAL);
+            hero.setGravity(Gravity.CENTER_HORIZONTAL);
+            hero.setPadding(0, dp(18), 0, dp(10));
+            ImageView logo = new ImageView(this);
+            logo.setImageResource(R.mipmap.ic_launcher);
+            logo.setLayoutParams(new LinearLayout.LayoutParams(dp(76), dp(76)));
+            hero.addView(logo);
+            TextView name = new TextView(this);
+            name.setText("JustEdit");
+            name.setTextSize(20);
+            name.setTypeface(Typeface.create("sans-serif-medium",
+                    Typeface.NORMAL));
+            name.setTextColor(theme.text);
+            name.setPadding(0, dp(10), 0, 0);
+            hero.addView(name);
+            TextView version = new TextView(this);
+            version.setText("V0.1.1  \\u00B7  Powered by J4K iTeach, Inc.");
+            version.setTextSize(13);
+            version.setTextColor(theme.muted);
+            hero.addView(version);
+            panelContent.addView(hero);
+
+            panelSection("What it does");
+            LinearLayout features = panelCard();
+            panelInfoRow(features, R.drawable.ic_code, "26 languages",
+                    "Syntax highlighting with original TextMate grammars, "
+                            + "manual syntax picker and shebang detection.");
+            panelInfoRow(features, R.drawable.ic_folder_open, "File Station",
+                    "Built-in file browser for your granted storage "
+                            + "folder, plus recent and pinned files.");
+            panelInfoRow(features, R.drawable.ic_search, "Search & replace",
+                    "Regex and case-sensitive, go to line, statistics.");
+            panelInfoRow(features, R.drawable.ic_save, "Silent restore",
+                    "Tabs and unsaved drafts return exactly as left.");
+            panelInfoRow(features, R.drawable.ic_eye, "Private by design",
+                    "No ads, no trackers, works offline. Your files never "
+                            + "leave your device.");
+
+            panelSection("Credits");
+            LinearLayout credits = panelCard();
+            panelInfoRow(credits, R.drawable.ic_info, "Sora Editor",
+                    "Editor engine by Rosemoe, licensed under LGPL-2.1.");
+            panelInfoRow(credits, R.drawable.ic_properties, "Package",
+                    "com.j4k.justedit");
+        });
+    }
+
+
+
+    // ------------------------------------------------------------------
+    // File Station: JustEdit's own file browser (ZArchiver-style).
+    // Browses a user-granted storage tree via DocumentsContract; the
+    // system picker remains as a fallback. Queries run in background.
+    // ------------------------------------------------------------------
+
+    private static final class FsEntry {
+        String docId;
+        String name;
+        String mime;
+        long size = -1;
+        long modified;
+        int flags;
+        boolean directory;
+    }
+
+    private Uri storageTreeUri() {
+        String stored = settings.storageTreeUri();
+        return stored.isEmpty() ? null : Uri.parse(stored);
+    }
+
+    private boolean hasTreePermission(Uri treeUri) {
+        if (treeUri == null) return false;
+        for (UriPermission permission
+                : getContentResolver().getPersistedUriPermissions()) {
+            if (permission.getUri().equals(treeUri)
+                    && permission.isReadPermission()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void showFileStation() {
+        openPanel("station", "File Station", this::buildFileStation);
+    }
+
+    private void buildFileStation() {
+        clearPanel();
+        Uri treeUri = storageTreeUri();
+        boolean granted = hasTreePermission(treeUri);
+        if (!granted) {
+            fsAtHome = true;
+            fsStack.clear();
+        }
+        if (!fsAtHome && granted) {
+            panelActions.addView(iconButton(R.drawable.ic_new_file,
+                    "New file", "text", v -> fsCreate(false), false));
+            panelActions.addView(iconButton(R.drawable.ic_new_folder,
+                    "New folder", "text", v -> fsCreate(true), false));
+            panelActions.addView(iconButton(R.drawable.ic_refresh,
+                    "Refresh", "text", v -> fsLoadFolder(), false));
+        }
+
+        // Breadcrumb: Home > Internal Storage > folder...
+        HorizontalScrollView crumbScroll = new HorizontalScrollView(this);
+        crumbScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout crumbs = new LinearLayout(this);
+        crumbs.setOrientation(LinearLayout.HORIZONTAL);
+        crumbs.setGravity(Gravity.CENTER_VERTICAL);
+        crumbs.addView(crumbView("Home", fsAtHome, v -> {
+            fsAtHome = true;
+            fsStack.clear();
+            settings.setStorageLastFolder("");
+            buildFileStation();
+        }));
+        for (int i = 0; i < fsStack.size(); i++) {
+            final int index = i;
+            TextView sep = new TextView(this);
+            sep.setText("  \u203A  ");
+            sep.setTextSize(13);
+            sep.setTextColor(theme.muted);
+            crumbs.addView(sep);
+            crumbs.addView(crumbView(fsStack.get(i)[1],
+                    i == fsStack.size() - 1, v -> {
+                        while (fsStack.size() > index + 1) {
+                            fsStack.remove(fsStack.size() - 1);
+                        }
+                        fsAtHome = false;
+                        settings.setStorageLastFolder(fsStack.get(index)[0]);
+                        buildFileStation();
+                    }));
+        }
+        crumbScroll.addView(crumbs);
+        panelContent.addView(crumbScroll);
+
+        if (fsAtHome) {
+            buildStationHome(granted, treeUri);
+        } else {
+            buildStationFolder();
+        }
+    }
+
+    private TextView crumbView(String text, boolean current,
+                               View.OnClickListener listener) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(13);
+        view.setSingleLine(true);
+        view.setPadding(dp(8), dp(6), dp(8), dp(6));
+        view.setBackground(roundedBg(
+                current ? theme.highlight : theme.surface, 8));
+        view.setTextColor(current ? theme.accentText : theme.text);
+        if (current) {
+            view.setTypeface(Typeface.create("sans-serif-medium",
+                    Typeface.NORMAL));
+        }
+        view.setOnClickListener(listener);
+        return view;
+    }
+
+    private void buildStationHome(boolean granted, Uri treeUri) {
+        panelSection("Storage");
+        LinearLayout storage = panelCard();
+        if (granted) {
+            panelActionRow(storage, R.drawable.ic_folder, "Internal Storage",
+                    "Browse your granted folder", null, v -> fsEnterRoot());
+            panelActionRow(storage, R.drawable.ic_refresh,
+                    "Change storage folder", null, null,
+                    v -> launchTreePicker());
+        } else {
+            panelInfoRow(storage, R.drawable.ic_folder, "Internal Storage",
+                    treeUri == null
+                            ? "Grant a folder once, then browse it here "
+                                    + "without leaving JustEdit."
+                            : "Folder access was removed. Grant it again "
+                                    + "to keep browsing here.");
+            panelActionRow(storage, R.drawable.ic_folder_open,
+                    "Choose storage folder", null, null,
+                    v -> launchTreePicker());
+        }
+        panelActionRow(storage, R.drawable.ic_file, "Open via system picker",
+                "Android file picker, multiple files", null, v -> {
+                    closePanel();
+                    openFilePicker();
+                });
+
+        List<String[]> pinned = parseFileList(settings.pinned());
+        if (!pinned.isEmpty()) {
+            panelSection("Pinned");
+            LinearLayout card = panelCard();
+            for (String[] entry : pinned) {
+                panelActionRow(card, R.drawable.ic_pin, entry[1], null,
+                        null, v -> {
+                            closePanel();
+                            openUri(Uri.parse(entry[0]), true);
+                        });
+            }
+        }
+        List<String[]> recent = parseFileList(settings.recent());
+        panelSection("Recent files");
+        LinearLayout recentCard = panelCard();
+        if (recent.isEmpty()) {
+            panelInfoRow(recentCard, R.drawable.ic_recent,
+                    "No recent files yet", null);
+        } else {
+            int shown = 0;
+            for (String[] entry : recent) {
+                if (shown++ >= 15) break;
+                panelActionRow(recentCard, fileIconFor(entry[1]), entry[1],
+                        null, null, v -> {
+                            closePanel();
+                            openUri(Uri.parse(entry[0]), true);
+                        });
+            }
+        }
+    }
+
+    private void launchTreePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_TREE);
+        } catch (Exception e) {
+            toast("No folder picker available: " + e.getMessage());
+        }
+    }
+
+    private void fsEnterRoot() {
+        Uri treeUri = storageTreeUri();
+        if (!hasTreePermission(treeUri)) {
+            buildFileStation();
+            return;
+        }
+        String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+        String last = settings.storageLastFolder();
+        fsStack.clear();
+        fsStack.add(new String[]{rootId, "Internal Storage"});
+        fsAtHome = false;
+        if (!last.isEmpty() && !last.equals(rootId)) {
+            // Reopen where the user left off; name resolves in background,
+            // a stale folder falls back to the root with a clear message.
+            fsStack.add(new String[]{last, "Folder"});
+        }
+        buildFileStation();
+    }
+
+    private void fsGoUp() {
+        if (fsStack.size() > 1) {
+            fsStack.remove(fsStack.size() - 1);
+            settings.setStorageLastFolder(
+                    fsStack.get(fsStack.size() - 1)[0]);
+            buildFileStation();
+        } else {
+            fsAtHome = true;
+            fsStack.clear();
+            settings.setStorageLastFolder("");
+            buildFileStation();
+        }
+    }
+
+    private void buildStationFolder() {
+        EditText filter = new EditText(this);
+        filter.setHint("Search this folder");
+        filter.setSingleLine(true);
+        filter.setTextSize(14);
+        filter.setText(fsFilter);
+        filter.setSelection(fsFilter.length());
+        filter.setPadding(dp(12), 0, dp(12), 0);
+        filter.setBackground(roundedBg(theme.surface2, 10));
+        filter.setTextColor(theme.text);
+        filter.setHintTextColor(theme.muted);
+        LinearLayout.LayoutParams filterParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        filterParams.setMargins(0, dp(8), 0, dp(8));
+        panelContent.addView(filter, filterParams);
+        filter.addTextChangedListener(new SimpleTextWatcher(() -> {
+            String value = filter.getText().toString();
+            if (!value.equals(fsFilter)) {
+                fsFilter = value;
+                renderFsEntries();
+            }
+        }));
+
+        if (!fsStack.isEmpty()) {
+            LinearLayout upCard = panelCard();
+            panelActionRow(upCard, R.drawable.ic_up, "Up",
+                    fsStack.size() > 1
+                            ? fsStack.get(fsStack.size() - 2)[1] : "Home",
+                    null, v -> fsGoUp());
+        }
+        String currentId = fsStack.isEmpty() ? null
+                : fsStack.get(fsStack.size() - 1)[0];
+        if (currentId != null && !currentId.equals(fsLoadedDocId)) {
+            fsEntries = new ArrayList<>();
+        }
+        // Entry list container is rebuilt by renderFsEntries().
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        holder.setTag("fsEntries");
+        panelContent.addView(holder);
+        renderFsEntries();
+        if (fsSkipNextLoad) {
+            fsSkipNextLoad = false;
+        } else {
+            fsLoadFolder();
+        }
+    }
+
+    private LinearLayout fsEntriesHolder() {
+        for (int i = 0; i < panelContent.getChildCount(); i++) {
+            View child = panelContent.getChildAt(i);
+            if ("fsEntries".equals(child.getTag())) {
+                return (LinearLayout) child;
+            }
+        }
+        return null;
+    }
+
+    private void fsLoadFolder() {
+        Uri treeUri = storageTreeUri();
+        if (!hasTreePermission(treeUri) || fsStack.isEmpty()) {
+            if (!hasTreePermission(treeUri)) {
+                fsAtHome = true;
+                fsStack.clear();
+                if ("station".equals(currentPanel)) buildFileStation();
+            }
+            return;
+        }
+        if (fsLoading) {
+            fsLoadPending = true;
+            return;
+        }
+        String docId = fsStack.get(fsStack.size() - 1)[0];
+        fsLoading = true;
+        new Thread(() -> {
+            List<FsEntry> entries = new ArrayList<>();
+            String error = null;
+            String folderName = null;
+            try {
+                Uri children = DocumentsContract
+                        .buildChildDocumentsUriUsingTree(treeUri, docId);
+                String[] projection = {
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE,
+                        DocumentsContract.Document.COLUMN_SIZE,
+                        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                        DocumentsContract.Document.COLUMN_FLAGS};
+                try (Cursor cursor = getContentResolver()
+                        .query(children, projection, null, null, null)) {
+                    if (cursor != null) {
+                        while (cursor.moveToNext()) {
+                            FsEntry entry = new FsEntry();
+                            entry.docId = cursor.getString(0);
+                            entry.name = cursor.getString(1) == null
+                                    ? "(unnamed)" : cursor.getString(1);
+                            entry.mime = cursor.getString(2);
+                            entry.size = cursor.isNull(3)
+                                    ? -1 : cursor.getLong(3);
+                            entry.modified = cursor.isNull(4)
+                                    ? 0 : cursor.getLong(4);
+                            entry.flags = cursor.isNull(5)
+                                    ? 0 : cursor.getInt(5);
+                            entry.directory = DocumentsContract.Document
+                                    .MIME_TYPE_DIR.equals(entry.mime);
+                            entries.add(entry);
+                        }
+                    }
+                }
+                // Resolve the real folder name (last-folder restore).
+                Uri docUri = DocumentsContract
+                        .buildDocumentUriUsingTree(treeUri, docId);
+                try (Cursor cursor = getContentResolver().query(docUri,
+                        new String[]{DocumentsContract.Document
+                                .COLUMN_DISPLAY_NAME}, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        folderName = cursor.getString(0);
+                    }
+                }
+            } catch (Exception e) {
+                error = e.getMessage();
+            }
+            entries.sort((a, b) -> {
+                if (a.directory != b.directory) return a.directory ? -1 : 1;
+                return String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name);
+            });
+            final String finalError = error;
+            final String finalName = folderName;
+            runOnUiThread(() -> {
+                fsLoading = false;
+                if (fsLoadPending) {
+                    fsLoadPending = false;
+                    if ("station".equals(currentPanel) && !fsAtHome) {
+                        fsLoadFolder();
+                        return;
+                    }
+                }
+                if (!"station".equals(currentPanel) || fsAtHome
+                        || fsStack.isEmpty()
+                        || !docId.equals(fsStack.get(fsStack.size() - 1)[0])) {
+                    return;
+                }
+                if (finalError != null) {
+                    toast("Cannot read folder: " + finalError);
+                    if (fsStack.size() > 1) {
+                        // Stale last-folder: fall back to root, say so.
+                        fsStack.remove(fsStack.size() - 1);
+                        settings.setStorageLastFolder(
+                                fsStack.get(fsStack.size() - 1)[0]);
+                        buildFileStation();
+                    }
+                    return;
+                }
+                fsEntries = entries;
+                fsLoadedDocId = docId;
+                if (finalName != null && fsStack.size() > 1
+                        && !finalName.equals(
+                                fsStack.get(fsStack.size() - 1)[1])) {
+                    fsStack.get(fsStack.size() - 1)[1] = finalName;
+                    fsSkipNextLoad = true;
+                    buildFileStation();
+                    return;
+                }
+                renderFsEntries();
+            });
+        }, "justedit-station").start();
+    }
+
+    private void renderFsEntries() {
+        LinearLayout holder = fsEntriesHolder();
+        if (holder == null) return;
+        holder.removeAllViews();
+        String needle = fsFilter.trim().toLowerCase(Locale.US);
+        List<FsEntry> shown = new ArrayList<>();
+        for (FsEntry entry : fsEntries) {
+            if (needle.isEmpty()
+                    || entry.name.toLowerCase(Locale.US).contains(needle)) {
+                shown.add(entry);
+            }
+        }
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundedBg(theme.surface, 14));
+        card.setPadding(dp(6), dp(4), dp(6), dp(4));
+        holder.addView(card);
+        if (shown.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(fsLoading ? "Loading..."
+                    : needle.isEmpty() ? "This folder is empty."
+                    : "No matches for \"" + fsFilter + "\".");
+            empty.setTextSize(13);
+            empty.setTextColor(theme.muted);
+            empty.setPadding(dp(12), dp(12), dp(12), dp(12));
+            card.addView(empty);
+            return;
+        }
+        int limit = Math.min(shown.size(), 500);
+        for (int i = 0; i < limit; i++) {
+            card.addView(fsEntryRow(shown.get(i)));
+        }
+        if (shown.size() > limit) {
+            TextView more = new TextView(this);
+            more.setText("Showing first " + limit + " of " + shown.size()
+                    + ". Use search to narrow down.");
+            more.setTextSize(12);
+            more.setTextColor(theme.muted);
+            more.setPadding(dp(12), dp(8), dp(12), dp(8));
+            card.addView(more);
+        }
+    }
+
+    private View fsEntryRow(FsEntry entry) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(9), dp(4), dp(9));
+        row.addView(iconView(entry.directory
+                        ? R.drawable.ic_folder : fileIconFor(entry.name),
+                entry.directory ? "accent" : "muted", 24, false));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, dp(8), 0);
+        TextView name = new TextView(this);
+        name.setText(entry.name);
+        name.setTextSize(14);
+        name.setTextColor(theme.text);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        texts.addView(name);
+        TextView sub = new TextView(this);
+        String date = entry.modified > 0
+                ? new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                        .format(new Date(entry.modified)) : "";
+        sub.setText(entry.directory
+                ? ("Folder" + (date.isEmpty() ? "" : "  \u00B7  " + date))
+                : (formatBytes(Math.max(0, entry.size))
+                        + (date.isEmpty() ? "" : "  \u00B7  " + date)));
+        sub.setTextSize(12);
+        sub.setTextColor(theme.muted);
+        texts.addView(sub);
+        row.addView(texts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Uri docUri = DocumentsContract.buildDocumentUriUsingTree(
+                storageTreeUri(), entry.docId);
+        if (!entry.directory && isPinned(docUri.toString())) {
+            row.addView(iconView(R.drawable.ic_pin, "accent", 18, false));
+        }
+        ImageButton more = iconButton(R.drawable.ic_more, "More actions",
+                "muted", v -> showFsEntryActions(entry, v), false);
+        row.addView(more);
+        row.setOnClickListener(v -> {
+            if (entry.directory) {
+                fsStack.add(new String[]{entry.docId, entry.name});
+                fsFilter = "";
+                settings.setStorageLastFolder(entry.docId);
+                buildFileStation();
+            } else {
+                closePanel();
+                openUri(docUri, true);
+            }
+        });
+        row.setOnLongClickListener(v -> {
+            showFsEntryActions(entry, row);
+            return true;
+        });
+        return row;
+    }
+
+    private void showFsEntryActions(FsEntry entry, View anchor) {
+        Uri treeUri = storageTreeUri();
+        Uri docUri = DocumentsContract.buildDocumentUriUsingTree(
+                treeUri, entry.docId);
+        boolean pinned = isPinned(docUri.toString());
+        List<MenuEntry> items = new ArrayList<>();
+        items.add(MenuEntry.item(
+                entry.directory ? R.drawable.ic_folder_open
+                        : R.drawable.ic_file,
+                "Open", () -> {
+                    if (entry.directory) {
+                        fsStack.add(new String[]{entry.docId, entry.name});
+                        fsFilter = "";
+                        settings.setStorageLastFolder(entry.docId);
+                        buildFileStation();
+                    } else {
+                        closePanel();
+                        openUri(docUri, true);
+                    }
+                }));
+        if (!entry.directory) {
+            items.add(MenuEntry.item(R.drawable.ic_pin,
+                    pinned ? "Unpin" : "Pin", () -> {
+                        togglePin(docUri.toString(), entry.name);
+                        renderFsEntries();
+                    }));
+        }
+        items.add(MenuEntry.item(R.drawable.ic_edit, "Rename",
+                () -> fsRename(entry, docUri)));
+        items.add(MenuEntry.item(R.drawable.ic_trash, "Delete",
+                () -> fsDelete(entry, docUri)));
+        items.add(MenuEntry.item(R.drawable.ic_properties, "Properties",
+                () -> showFsProperties(entry, docUri)));
+        showAnchoredMenu(anchor, items);
+    }
+
+    private void fsCreate(boolean folder) {
+        if (fsStack.isEmpty()) return;
+        showInput(folder ? "New folder name" : "New file name",
+                folder ? "New folder" : "untitled.txt", value -> {
+                    String name = value.trim();
+                    if (name.isEmpty()) return;
+                    Uri treeUri = storageTreeUri();
+                    String parentId = fsStack.get(fsStack.size() - 1)[0];
+                    Uri parentUri = DocumentsContract
+                            .buildDocumentUriUsingTree(treeUri, parentId);
+                    new Thread(() -> {
+                        try {
+                            Uri created = DocumentsContract.createDocument(
+                                    getContentResolver(), parentUri,
+                                    folder ? DocumentsContract.Document
+                                            .MIME_TYPE_DIR
+                                            : FileIO.mimeForName(name),
+                                    name);
+                            runOnUiThread(() -> {
+                                toast(folder ? "Folder created"
+                                        : "File created");
+                                fsLoadFolder();
+                                if (!folder && created != null) {
+                                    closePanel();
+                                    openUri(created, true);
+                                }
+                            });
+                        } catch (Exception e) {
+                            runOnUiThread(() -> showMessage(
+                                    folder ? "Cannot create folder"
+                                            : "Cannot create file",
+                                    e.getMessage()));
+                        }
+                    }, "justedit-station-create").start();
+                });
+    }
+
+    private void fsRename(FsEntry entry, Uri docUri) {
+        showInput("Rename", entry.name, value -> {
+            String name = value.trim();
+            if (name.isEmpty() || name.equals(entry.name)) return;
+            new Thread(() -> {
+                try {
+                    DocumentsContract.renameDocument(
+                            getContentResolver(), docUri, name);
+                    runOnUiThread(() -> {
+                        toast("Renamed to " + name);
+                        fsLoadFolder();
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> showMessage("Rename failed",
+                            e.getMessage() + "\n\nThis storage provider "
+                                    + "may not allow renaming here."));
+                }
+            }, "justedit-station-rename").start();
+        });
+    }
+
+    private void fsDelete(FsEntry entry, Uri docUri) {
+        boolean supported = (entry.flags
+                & DocumentsContract.Document.FLAG_SUPPORTS_DELETE) != 0;
+        new AlertDialog.Builder(this)
+                .setTitle("Delete " + entry.name + "?")
+                .setMessage(entry.directory
+                        ? "The folder and everything inside it will be "
+                                + "deleted. This cannot be undone."
+                        : "This file will be deleted. This cannot be undone.")
+                .setPositiveButton("Delete", (d, w) -> new Thread(() -> {
+                    try {
+                        boolean deleted = DocumentsContract.deleteDocument(
+                                getContentResolver(), docUri);
+                        runOnUiThread(() -> {
+                            toast(deleted ? "Deleted " + entry.name
+                                    : "Delete was refused by the provider");
+                            fsLoadFolder();
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> showMessage("Delete failed",
+                                e.getMessage() + (supported ? ""
+                                        : "\n\nThis provider does not "
+                                                + "support delete here.")));
+                    }
+                }, "justedit-station-delete").start())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showFsProperties(FsEntry entry, Uri docUri) {
+        panelBackOverride = this::showFileStation;
+        openPanel("fsproperties", "Properties", () -> {
+            clearPanel();
+            panelSection(entry.directory ? "Folder" : "File");
+            LinearLayout card = panelCard();
+            panelActionRow(card,
+                    entry.directory ? R.drawable.ic_folder
+                            : fileIconFor(entry.name),
+                    entry.name, docUri.toString(), null, v -> {
+                        copyToClipboard("File location", docUri.toString());
+                        toast("Location copied");
+                    });
+            if (!entry.directory) {
+                panelActionRow(card, R.drawable.ic_storage, "Size", null,
+                        formatBytes(Math.max(0, entry.size)), null);
+            }
+            panelActionRow(card, R.drawable.ic_properties, "Type", null,
+                    entry.mime == null ? "Unknown" : entry.mime, null);
+            if (entry.modified > 0) {
+                panelActionRow(card, R.drawable.ic_calendar, "Modified",
+                        null, new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",
+                                Locale.US).format(new Date(entry.modified)),
+                        null);
+            }
+        });
     }
 
     // ------------------------------------------------------------------
-    // Drafts / autosave
+    // Storage Manager (full-screen panel)
+    // ------------------------------------------------------------------
+
+    private long directorySize(File dir) {
+        long total = 0;
+        File[] files = dir == null ? null : dir.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                total += file.isDirectory()
+                        ? directorySize(file) : file.length();
+            }
+        }
+        return total;
+    }
+
+    private void deleteRecursively(File file) {
+        if (file == null) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursively(child);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
+    private void showStorageManager() {
+        openPanel("storage", "Storage Manager", () -> {
+            clearPanel();
+            Uri treeUri = storageTreeUri();
+            boolean granted = hasTreePermission(treeUri);
+
+            panelSection("File Station access");
+            LinearLayout access = panelCard();
+            panelInfoRow(access, R.drawable.ic_folder, "Storage folder",
+                    granted ? "Granted: " + treeUri
+                            : treeUri == null
+                                    ? "Not granted yet. Grant a folder to "
+                                            + "browse it in File Station."
+                                    : "Access was removed by Android. "
+                                            + "Grant the folder again.");
+            panelActionRow(access, R.drawable.ic_folder_open,
+                    granted ? "Change storage folder"
+                            : "Choose storage folder",
+                    null, null, v -> launchTreePicker());
+            if (treeUri != null) {
+                panelActionRow(access, R.drawable.ic_close,
+                        "Revoke folder access",
+                        "File Station will ask again next time", null,
+                        v -> {
+                            try {
+                                getContentResolver()
+                                        .releasePersistableUriPermission(
+                                                treeUri,
+                                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                            } catch (Exception ignored) {
+                                try {
+                                    getContentResolver()
+                                            .releasePersistableUriPermission(
+                                                    treeUri,
+                                                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                                } catch (Exception ignoredAgain) {
+                                }
+                            }
+                            settings.setStorageTreeUri("");
+                            settings.setStorageLastFolder("");
+                            fsAtHome = true;
+                            fsStack.clear();
+                            toast("Folder access revoked");
+                            showStorageManager();
+                        });
+            }
+
+            File[] draftFiles = draftsDir().listFiles();
+            int draftCount = 0;
+            if (draftFiles != null) {
+                for (File file : draftFiles) {
+                    if (file.getName().endsWith(".meta")) draftCount++;
+                }
+            }
+            long draftBytes = directorySize(draftsDir());
+            long cacheBytes = directorySize(getCacheDir());
+            int recentCount = parseFileList(settings.recent()).size();
+            int pinnedCount = parseFileList(settings.pinned()).size();
+
+            panelSection("App data");
+            LinearLayout data = panelCard();
+            panelActionRow(data, R.drawable.ic_save, "Unsaved drafts",
+                    draftCount + " draft(s), " + formatBytes(draftBytes)
+                            + ". Kept privately, restored silently.",
+                    "Clear", v -> confirmClear(
+                            "Clear unsaved drafts?",
+                            "Draft copies are deleted. Tabs open right "
+                                    + "now keep their text and will save "
+                                    + "fresh drafts when you leave.",
+                            () -> {
+                                deleteRecursively(draftsDir());
+                                //noinspection ResultOfMethodCallIgnored
+                                draftsDir().mkdirs();
+                                toast("Drafts cleared");
+                                showStorageManager();
+                            }));
+            panelActionRow(data, R.drawable.ic_recent, "Recent files",
+                    recentCount + " file(s)", "Clear", v -> confirmClear(
+                            "Clear recent files?",
+                            "Only the recent list is cleared. Your files "
+                                    + "are not touched.",
+                            () -> {
+                                settings.setRecent("");
+                                toast("Recent files cleared");
+                                showStorageManager();
+                            }));
+            panelActionRow(data, R.drawable.ic_pin, "Pinned files",
+                    pinnedCount + " file(s)", "Clear", v -> confirmClear(
+                            "Clear pinned files?",
+                            "Only the pinned list is cleared. Your files "
+                                    + "are not touched.",
+                            () -> {
+                                settings.setPinned("");
+                                toast("Pinned files cleared");
+                                showStorageManager();
+                            }));
+            panelActionRow(data, R.drawable.ic_cache, "Cache",
+                    formatBytes(cacheBytes), "Clear", v -> {
+                        File[] children = getCacheDir().listFiles();
+                        if (children != null) {
+                            for (File child : children) {
+                                deleteRecursively(child);
+                            }
+                        }
+                        toast("Cache cleared");
+                        showStorageManager();
+                    });
+
+            panelSection("Settings backup");
+            LinearLayout backup = panelCard();
+            panelActionRow(backup, R.drawable.ic_backup,
+                    "Backup settings to file", null, null,
+                    v -> backupSettings());
+            panelActionRow(backup, R.drawable.ic_restore,
+                    "Restore settings from file", null, null,
+                    v -> restoreSettings());
+
+            panelSection("App");
+            LinearLayout app = panelCard();
+            panelActionRow(app, R.drawable.ic_info, "JustEdit V0.1.1",
+                    "Package com.j4k.justedit", null, null);
+            panelActionRow(app, R.drawable.ic_storage, "Open File Station",
+                    null, null, v -> showFileStation());
+        });
+    }
+
+    private void confirmClear(String title, String message, Runnable action) {
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("Clear", (d, w) -> action.run())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // Drafts / autosave (silent: keep everything, never ask)
     // ------------------------------------------------------------------
 
     private File draftsDir() {
@@ -2342,33 +3655,16 @@ public class MainActivity extends Activity {
         new File(draftsDir(), "draft_" + doc.id + ".meta").delete();
     }
 
-    private void offerDraftRestore() {
-        if (draftOfferedThisProcess) return;
-        draftOfferedThisProcess = true;
+    /**
+     * Restore every unsaved draft silently as an unsaved tab. Draft files
+     * stay in place under the same document id, so killing the app again
+     * before the next autosave loses nothing. Never asks.
+     */
+    private void restoreDraftsSilently() {
         File[] metas = draftsDir().listFiles(
                 (dir, name) -> name.endsWith(".meta"));
         if (metas == null || metas.length == 0) return;
-        // Autosave has not run yet in this process, so every draft found
-        // at launch belongs to a previous session.
-        List<File> pending = new ArrayList<>(Arrays.asList(metas));
-        new AlertDialog.Builder(this)
-                .setTitle("Restore unsaved drafts?")
-                .setMessage(pending.size() + " unsaved draft(s) from a previous "
-                        + "session were found.")
-                .setPositiveButton("Restore", (d, w) -> restoreDrafts(pending))
-                .setNegativeButton("Discard", (d, w) -> {
-                    for (File meta : pending) {
-                        String base = meta.getName().replace(".meta", "");
-                        //noinspection ResultOfMethodCallIgnored
-                        new File(draftsDir(), base + ".txt").delete();
-                        //noinspection ResultOfMethodCallIgnored
-                        meta.delete();
-                    }
-                })
-                .show();
-    }
-
-    private void restoreDrafts(List<File> metas) {
+        Arrays.sort(metas, (a, b) -> a.getName().compareTo(b.getName()));
         for (File metaFile : metas) {
             try {
                 Properties meta = new Properties();
@@ -2377,6 +3673,7 @@ public class MainActivity extends Activity {
                 }
                 String base = metaFile.getName().replace(".meta", "");
                 File textFile = new File(draftsDir(), base + ".txt");
+                if (!textFile.exists()) continue;
                 String text;
                 try (InputStream in = new FileInputStream(textFile)) {
                     text = new String(FileIO.readAll(in, FileIO.MAX_BYTES),
@@ -2384,19 +3681,33 @@ public class MainActivity extends Activity {
                 }
                 FileIO.Decoded decoded = new FileIO.Decoded();
                 decoded.encoding = meta.getProperty("encoding", "UTF-8");
-                decoded.bom = Boolean.parseBoolean(meta.getProperty("bom", "false"));
+                decoded.bom = Boolean.parseBoolean(
+                        meta.getProperty("bom", "false"));
                 decoded.lineEnding = meta.getProperty("lineEnding", "LF");
                 String uriText = meta.getProperty("uri", "");
-                Document doc = createDocument(
-                        meta.getProperty("name", "untitled.txt"), text,
+                String name = meta.getProperty("name", "untitled.txt");
+                int draftId = -1;
+                try {
+                    draftId = Integer.parseInt(
+                            base.replace("draft_", ""));
+                } catch (NumberFormatException ignored) {
+                }
+                pendingDraftId = draftId;
+                Document doc = createDocument(name, text,
                         uriText.isEmpty() ? null : Uri.parse(uriText),
                         decoded, meta.getProperty("languageId", "plain"),
                         true, text.length() > FileIO.LARGE_BYTES);
-                if (doc == null) break;
-                //noinspection ResultOfMethodCallIgnored
-                textFile.delete();
-                //noinspection ResultOfMethodCallIgnored
-                metaFile.delete();
+                pendingDraftId = -1;
+                if (doc == null) break; // tab limit; drafts stay on disk
+                // Keep untitled numbering ahead of restored names.
+                if (name.startsWith("untitled-")) {
+                    try {
+                        int n = Integer.parseInt(name.substring(
+                                "untitled-".length()).replace(".txt", ""));
+                        if (untitledCounter <= n) untitledCounter = n + 1;
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
             } catch (Exception ignored) {
                 // One bad draft must not block the others.
             }
