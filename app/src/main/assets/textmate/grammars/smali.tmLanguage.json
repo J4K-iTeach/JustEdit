@@ -1,0 +1,64 @@
+{
+ "name": "Smali",
+ "scopeName": "source.smali",
+ "patterns": [
+  {
+   "name": "comment.line",
+   "match": "\\#.*$"
+  },
+  {
+   "name": "string.quoted.double",
+   "begin": "\"",
+   "end": "\"",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "string.quoted.single",
+   "begin": "'",
+   "end": "'",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "keyword.control",
+   "match": "^\\s*\\.[a-z-]+"
+  },
+  {
+   "name": "entity.name.type",
+   "match": "L[A-Za-z0-9_/$]+;"
+  },
+  {
+   "name": "variable.parameter",
+   "match": "\\b[vp]\\d+\\b"
+  },
+  {
+   "name": "constant.numeric",
+   "match": "\\b0[xX][0-9A-Fa-f_]+\\b|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+  },
+  {
+   "name": "keyword.control",
+   "match": "\\b(?:class|super|implements|source|field|method|end|annotation|registers|locals|param|line|prologue|const-string|const|move|return|return-void|return-object|invoke-virtual|invoke-static|invoke-direct|invoke-super|invoke-interface|new-instance|check-cast|instance-of|array-length|aget|aput|iget|iput|sget|sput|if-eqz|if-nez|if-ltz|if-gez|if-gtz|if-lez|goto|switch|packed-switch|sparse-switch|throw|monitor-enter|monitor-exit)\\b"
+  },
+  {
+   "name": "constant.language",
+   "match": "\\b(?:public|private|protected|static|final|abstract|synthetic|constructor|native|strictfp|transient|volatile|enum|interface|annotation|bridge|varargs)\\b"
+  },
+  {
+   "name": "entity.name.type",
+   "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+  },
+  {
+   "name": "entity.name.function",
+   "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+  }
+ ]
+}

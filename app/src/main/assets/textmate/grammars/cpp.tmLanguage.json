@@ -1,0 +1,55 @@
+{
+ "name": "C++",
+ "scopeName": "source.cpp",
+ "patterns": [
+  {
+   "name": "comment.block",
+   "begin": "/\\*",
+   "end": "\\*/",
+   "patterns": []
+  },
+  {
+   "name": "comment.line",
+   "match": "//.*$"
+  },
+  {
+   "name": "string.quoted.double",
+   "begin": "\"",
+   "end": "\"",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "string.quoted.single",
+   "match": "'(?:\\\\.|[^'\\\\])'"
+  },
+  {
+   "name": "keyword.control.directive",
+   "match": "^\\s*#\\s*[A-Za-z]+"
+  },
+  {
+   "name": "constant.numeric",
+   "match": "\\b0[xX][0-9A-Fa-f_]+\\b|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+  },
+  {
+   "name": "keyword.control",
+   "match": "\\b(?:alignas|alignof|and|asm|auto|bool|break|case|catch|char|char8_t|char16_t|char32_t|class|concept|const|consteval|constexpr|constinit|continue|co_await|co_return|co_yield|decltype|default|delete|do|double|dynamic_cast|else|enum|explicit|export|extern|false|float|for|friend|goto|if|inline|int|long|mutable|namespace|new|noexcept|not|nullptr|operator|or|private|protected|public|register|reinterpret_cast|requires|return|short|signed|sizeof|static|static_assert|static_cast|struct|switch|template|this|thread_local|throw|true|try|typedef|typeid|typename|union|unsigned|using|virtual|void|volatile|wchar_t|while)\\b"
+  },
+  {
+   "name": "constant.language",
+   "match": "\\b(?:true|false|nullptr|NULL|this)\\b"
+  },
+  {
+   "name": "entity.name.type",
+   "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+  },
+  {
+   "name": "entity.name.function",
+   "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+  }
+ ]
+}

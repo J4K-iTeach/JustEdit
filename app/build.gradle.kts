@@ -1,0 +1,79 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "com.j4k.justedit"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.j4k.justedit"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    // Permanent signing when CI provides a keystore; otherwise the first
+    // builds are debug-signed (see README: a permanent keystore must be
+    // set before public release, and switching signature needs reinstall).
+    val ksPath = System.getenv("KEYSTORE_PATH")
+    if (!ksPath.isNullOrBlank()) {
+        signingConfigs {
+            create("permanent") {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            if (!ksPath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("permanent")
+            }
+        }
+        debug {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        // Required by Sora language-textmate below API 33.
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt",
+                "META-INF/*.SF",
+                "META-INF/*.DSA",
+                "META-INF/*.RSA"
+            )
+        }
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    // Sora Editor engine (LGPL-2.1). Pure Java, no native code in these
+    // modules (Joni regex, no oniguruma-native), so one universal APK.
+    implementation("io.github.rosemoe:editor:0.24.4")
+    implementation("io.github.rosemoe:language-textmate:0.24.4")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+}

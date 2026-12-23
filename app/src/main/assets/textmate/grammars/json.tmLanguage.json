@@ -1,0 +1,29 @@
+{
+ "name": "JSON",
+ "scopeName": "source.json",
+ "patterns": [
+  {
+   "name": "support.type.property-name",
+   "match": "\"(?:[^\"\\\\]|\\\\.)*\"(?=\\s*:)"
+  },
+  {
+   "name": "string.quoted.double",
+   "begin": "\"",
+   "end": "\"",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "constant.numeric",
+   "match": "\\b0[xX][0-9A-Fa-f_]+\\b|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+  },
+  {
+   "name": "constant.language",
+   "match": "\\b(?:true|false|null)\\b"
+  }
+ ]
+}

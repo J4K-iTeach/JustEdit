@@ -1,0 +1,134 @@
+{
+ "languages": [
+  {
+   "name": "Python",
+   "scopeName": "source.python",
+   "grammar": "textmate/grammars/python.tmLanguage.json"
+  },
+  {
+   "name": "JavaScript",
+   "scopeName": "source.javascript",
+   "grammar": "textmate/grammars/javascript.tmLanguage.json"
+  },
+  {
+   "name": "TypeScript",
+   "scopeName": "source.typescript",
+   "grammar": "textmate/grammars/typescript.tmLanguage.json"
+  },
+  {
+   "name": "HTML",
+   "scopeName": "text.html.basic",
+   "grammar": "textmate/grammars/html.tmLanguage.json"
+  },
+  {
+   "name": "CSS",
+   "scopeName": "source.css",
+   "grammar": "textmate/grammars/css.tmLanguage.json"
+  },
+  {
+   "name": "JSON",
+   "scopeName": "source.json",
+   "grammar": "textmate/grammars/json.tmLanguage.json"
+  },
+  {
+   "name": "Java",
+   "scopeName": "source.java",
+   "grammar": "textmate/grammars/java.tmLanguage.json"
+  },
+  {
+   "name": "Kotlin",
+   "scopeName": "source.kotlin",
+   "grammar": "textmate/grammars/kotlin.tmLanguage.json"
+  },
+  {
+   "name": "PHP",
+   "scopeName": "source.php",
+   "grammar": "textmate/grammars/php.tmLanguage.json"
+  },
+  {
+   "name": "C",
+   "scopeName": "source.c",
+   "grammar": "textmate/grammars/c.tmLanguage.json"
+  },
+  {
+   "name": "C++",
+   "scopeName": "source.cpp",
+   "grammar": "textmate/grammars/cpp.tmLanguage.json"
+  },
+  {
+   "name": "C#",
+   "scopeName": "source.csharp",
+   "grammar": "textmate/grammars/csharp.tmLanguage.json"
+  },
+  {
+   "name": "Go",
+   "scopeName": "source.go",
+   "grammar": "textmate/grammars/go.tmLanguage.json"
+  },
+  {
+   "name": "Rust",
+   "scopeName": "source.rust",
+   "grammar": "textmate/grammars/rust.tmLanguage.json"
+  },
+  {
+   "name": "Shell",
+   "scopeName": "source.shell",
+   "grammar": "textmate/grammars/shell.tmLanguage.json"
+  },
+  {
+   "name": "Markdown",
+   "scopeName": "source.markdown",
+   "grammar": "textmate/grammars/markdown.tmLanguage.json"
+  },
+  {
+   "name": "XML",
+   "scopeName": "text.xml",
+   "grammar": "textmate/grammars/xml.tmLanguage.json"
+  },
+  {
+   "name": "YAML",
+   "scopeName": "source.yaml",
+   "grammar": "textmate/grammars/yaml.tmLanguage.json"
+  },
+  {
+   "name": "SQL",
+   "scopeName": "source.sql",
+   "grammar": "textmate/grammars/sql.tmLanguage.json"
+  },
+  {
+   "name": "Ruby",
+   "scopeName": "source.ruby",
+   "grammar": "textmate/grammars/ruby.tmLanguage.json"
+  },
+  {
+   "name": "Swift",
+   "scopeName": "source.swift",
+   "grammar": "textmate/grammars/swift.tmLanguage.json"
+  },
+  {
+   "name": "Dart",
+   "scopeName": "source.dart",
+   "grammar": "textmate/grammars/dart.tmLanguage.json"
+  },
+  {
+   "name": "Lua",
+   "scopeName": "source.lua",
+   "grammar": "textmate/grammars/lua.tmLanguage.json"
+  },
+  {
+   "name": "INI / Env",
+   "scopeName": "source.ini",
+   "grammar": "textmate/grammars/ini.tmLanguage.json"
+  },
+  {
+   "name": "Dockerfile",
+   "scopeName": "source.dockerfile",
+   "grammar": "textmate/grammars/dockerfile.tmLanguage.json"
+  },
+  {
+   "name": "Smali",
+   "scopeName": "source.smali",
+   "grammar": "textmate/grammars/smali.tmLanguage.json"
+  }
+ ]
+}

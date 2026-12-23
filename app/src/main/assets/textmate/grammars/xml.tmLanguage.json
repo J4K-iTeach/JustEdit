@@ -1,0 +1,53 @@
+{
+ "name": "XML",
+ "scopeName": "text.xml",
+ "patterns": [
+  {
+   "name": "comment.block",
+   "begin": "<!\\-\\-",
+   "end": "\\-\\->",
+   "patterns": []
+  },
+  {
+   "match": "(</?)([A-Za-z][A-Za-z0-9-]*)",
+   "captures": {
+    "1": {
+     "name": "punctuation.definition.tag"
+    },
+    "2": {
+     "name": "entity.name.tag"
+    }
+   }
+  },
+  {
+   "name": "entity.other.attribute-name",
+   "match": "\\b[A-Za-z_:][-A-Za-z0-9_:.]*(?=\\s*=)"
+  },
+  {
+   "name": "string.quoted.double",
+   "begin": "\"",
+   "end": "\"",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "string.quoted.single",
+   "begin": "'",
+   "end": "'",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "constant.numeric",
+   "match": "\\b0[xX][0-9A-Fa-f_]+\\b|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+  }
+ ]
+}

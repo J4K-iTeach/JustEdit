@@ -1,0 +1,48 @@
+{
+ "name": "INI / Env",
+ "scopeName": "source.ini",
+ "patterns": [
+  {
+   "name": "comment.line",
+   "match": "^\\s*[#;].*$"
+  },
+  {
+   "name": "entity.name.section",
+   "match": "^\\s*\\[[^\\]]*\\]"
+  },
+  {
+   "name": "support.type.property-name",
+   "match": "^\\s*(?:export\\s+)?[A-Za-z_][A-Za-z0-9_.-]*(?=\\s*=)"
+  },
+  {
+   "name": "string.quoted.double",
+   "begin": "\"",
+   "end": "\"",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "string.quoted.single",
+   "begin": "'",
+   "end": "'",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "constant.numeric",
+   "match": "\\b0[xX][0-9A-Fa-f_]+\\b|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+  },
+  {
+   "name": "constant.language",
+   "match": "\\b(?:true|false|yes|no|on|off)\\b"
+  }
+ ]
+}

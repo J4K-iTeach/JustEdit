@@ -1,0 +1,62 @@
+{
+ "name": "Go",
+ "scopeName": "source.go",
+ "patterns": [
+  {
+   "name": "comment.block",
+   "begin": "/\\*",
+   "end": "\\*/",
+   "patterns": []
+  },
+  {
+   "name": "comment.line",
+   "match": "//.*$"
+  },
+  {
+   "name": "string.quoted.double",
+   "begin": "\"",
+   "end": "\"",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "string.quoted.single",
+   "match": "'(?:\\\\.|[^'\\\\])'"
+  },
+  {
+   "name": "string.quoted.template",
+   "begin": "`",
+   "end": "`",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "constant.numeric",
+   "match": "\\b0[xX][0-9A-Fa-f_]+\\b|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+  },
+  {
+   "name": "keyword.control",
+   "match": "\\b(?:break|case|chan|const|continue|default|defer|else|fallthrough|for|func|go|goto|if|import|interface|map|package|range|return|select|struct|switch|type|var)\\b"
+  },
+  {
+   "name": "constant.language",
+   "match": "\\b(?:true|false|iota|nil)\\b"
+  },
+  {
+   "name": "entity.name.type",
+   "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+  },
+  {
+   "name": "entity.name.function",
+   "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+  }
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "name": "Rust",
+ "scopeName": "source.rust",
+ "patterns": [
+  {
+   "name": "comment.block",
+   "begin": "/\\*",
+   "end": "\\*/",
+   "patterns": []
+  },
+  {
+   "name": "comment.line",
+   "match": "//.*$"
+  },
+  {
+   "name": "string.quoted.double",
+   "begin": "\"",
+   "end": "\"",
+   "patterns": [
+    {
+     "name": "constant.character.escape",
+     "match": "\\\\."
+    }
+   ]
+  },
+  {
+   "name": "string.quoted.single",
+   "match": "'(?:\\\\.|[^'\\\\])'"
+  },
+  {
+   "name": "entity.name.function.decorator",
+   "match": "@[A-Za-z_][A-Za-z0-9_.]*"
+  },
+  {
+   "name": "constant.numeric",
+   "match": "\\b0[xX][0-9A-Fa-f_]+\\b|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+  },
+  {
+   "name": "keyword.control",
+   "match": "\\b(?:as|async|await|break|const|continue|crate|dyn|else|enum|extern|false|fn|for|if|impl|in|let|loop|match|mod|move|mut|pub|ref|return|self|Self|static|struct|super|trait|true|type|unsafe|use|where|while)\\b"
+  },
+  {
+   "name": "constant.language",
+   "match": "\\b(?:true|false|None|Some|Ok|Err|self|Self)\\b"
+  },
+  {
+   "name": "entity.name.type",
+   "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+  },
+  {
+   "name": "entity.name.function",
+   "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+  }
+ ]
+}

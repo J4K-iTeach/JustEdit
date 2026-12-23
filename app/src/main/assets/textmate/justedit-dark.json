@@ -1,0 +1,144 @@
+{
+ "name": "JustEdit Dark",
+ "type": "dark",
+ "colors": {
+  "editor.background": "#100E1C",
+  "editor.foreground": "#ECE9FF",
+  "editorLineNumber.foreground": "#6E6699",
+  "editorLineNumber.activeForeground": "#A78BFA",
+  "editor.selectionBackground": "#3B2A6B",
+  "editorCursor.foreground": "#22D3EE",
+  "editor.lineHighlightBackground": "#1D1838",
+  "editorWhitespace.foreground": "#332B57",
+  "editorIndentGuide.background": "#241D42",
+  "editorIndentGuide.activeBackground": "#7C3AED"
+ },
+ "tokenColors": [
+  {
+   "scope": "comment",
+   "settings": {
+    "foreground": "#8B84B8",
+    "fontStyle": "italic"
+   }
+  },
+  {
+   "scope": "string",
+   "settings": {
+    "foreground": "#FBBF24"
+   }
+  },
+  {
+   "scope": "constant.numeric",
+   "settings": {
+    "foreground": "#60A5FA"
+   }
+  },
+  {
+   "scope": "constant.language",
+   "settings": {
+    "foreground": "#22D3EE"
+   }
+  },
+  {
+   "scope": "constant.character.escape",
+   "settings": {
+    "foreground": "#F472B6"
+   }
+  },
+  {
+   "scope": "keyword",
+   "settings": {
+    "foreground": "#A78BFA"
+   }
+  },
+  {
+   "scope": "entity.name.function",
+   "settings": {
+    "foreground": "#22D3EE"
+   }
+  },
+  {
+   "scope": "entity.name.type",
+   "settings": {
+    "foreground": "#F0ABFC"
+   }
+  },
+  {
+   "scope": "entity.name.tag",
+   "settings": {
+    "foreground": "#A78BFA"
+   }
+  },
+  {
+   "scope": "entity.name.section",
+   "settings": {
+    "foreground": "#A78BFA",
+    "fontStyle": "bold"
+   }
+  },
+  {
+   "scope": "entity.other.attribute-name",
+   "settings": {
+    "foreground": "#93C5FD"
+   }
+  },
+  {
+   "scope": "support.type.property-name",
+   "settings": {
+    "foreground": "#93C5FD"
+   }
+  },
+  {
+   "scope": "support.constant",
+   "settings": {
+    "foreground": "#60A5FA"
+   }
+  },
+  {
+   "scope": "variable",
+   "settings": {
+    "foreground": "#FCA5A5"
+   }
+  },
+  {
+   "scope": "markup.heading",
+   "settings": {
+    "foreground": "#A78BFA",
+    "fontStyle": "bold"
+   }
+  },
+  {
+   "scope": "markup.bold",
+   "settings": {
+    "foreground": "#ECE9FF",
+    "fontStyle": "bold"
+   }
+  },
+  {
+   "scope": "markup.italic",
+   "settings": {
+    "foreground": "#ECE9FF",
+    "fontStyle": "italic"
+   }
+  },
+  {
+   "scope": "markup.inline.code",
+   "settings": {
+    "foreground": "#FBBF24"
+   }
+  },
+  {
+   "scope": "markup.link",
+   "settings": {
+    "foreground": "#22D3EE",
+    "fontStyle": "underline"
+   }
+  },
+  {
+   "scope": "punctuation",
+   "settings": {
+    "foreground": "#9D94C7"
+   }
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+{
+ "name": "Markdown",
+ "scopeName": "source.markdown",
+ "patterns": [
+  {
+   "name": "comment.block",
+   "begin": "<!\\-\\-",
+   "end": "\\-\\->",
+   "patterns": []
+  },
+  {
+   "name": "markup.heading",
+   "match": "^#{1,6}\\s.*$"
+  },
+  {
+   "name": "markup.bold",
+   "match": "\\*\\*[^*]+\\*\\*"
+  },
+  {
+   "name": "markup.italic",
+   "match": "\\*[^*\\n]+\\*"
+  },
+  {
+   "name": "markup.inline.code",
+   "match": "`[^`\\n]+`"
+  },
+  {
+   "name": "markup.link",
+   "match": "\\[[^\\]]*\\]\\([^)]*\\)"
+  },
+  {
+   "name": "markup.quote",
+   "match": "^>\\s.*$"
+  },
+  {
+   "name": "constant.numeric",
+   "match": "\\b0[xX][0-9A-Fa-f_]+\\b|\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?\\b"
+  }
+ ]
+}

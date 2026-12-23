@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- JustEdit identity: ink indigo + violet + cyan. Not J4K green. -->
+    <color name="justedit_ink">#14102E</color>
+    <color name="justedit_violet">#7C3AED</color>
+    <color name="justedit_cyan">#22D3EE</color>
+    <color name="ic_launcher_background">#14102E</color>
+</resources>

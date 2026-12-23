@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.JustEdit" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#100E1C</item>
+        <item name="android:colorAccent">#7C3AED</item>
+        <item name="android:statusBarColor">#17142A</item>
+        <item name="android:navigationBarColor">#17142A</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
