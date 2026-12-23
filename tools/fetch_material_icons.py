@@ -15,6 +15,7 @@ Regenerate (needs network) with:
     python3 tools/fetch_material_icons.py
 """
 import os
+import re
 import sys
 import urllib.request
 
@@ -110,7 +111,7 @@ def main():
             continue
         # The app tints icons in code; drop Google's theme tint so the
         # two never fight. Keep autoMirrored on directional icons.
-        xml = xml.replace('    android:tint="?attr/colorControlNormal"\n', "")
+        xml = re.sub(r"\s*android:tint=\"\?attr/colorControlNormal\"", "", xml)
         header = ("<!-- Material Symbols Rounded \"" + used + "\" "
                   "(Google, Apache License 2.0), weight 500, fill 0, "
                   "24px.\n     Source: https://fonts.google.com/icons "

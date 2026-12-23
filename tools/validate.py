@@ -230,6 +230,16 @@ for rel in ("res/drawable-nodpi/ic_launcher_foreground.png",
             "res/mipmap-anydpi-v26/ic_launcher.xml"):
     check(os.path.isfile(os.path.join(MAIN, rel)), f"icon exists {rel}")
 
+# Material Symbols drawables must not carry Google's theme tint:
+# ?attr/colorControlNormal does not resolve without AppCompat and
+# AAPT fails resource linking (Build #12). App tints in code instead.
+import glob as _glob
+_tinted = [os.path.basename(f) for f in
+           _glob.glob(os.path.join(MAIN, 'res/drawable/ic_*.xml'))
+           if 'colorControlNormal' in open(f, encoding='utf-8').read()
+           or 'android:tint' in open(f, encoding='utf-8').read()]
+check(not _tinted, f'no android:tint in icon drawables (bad={_tinted})')
+
 # --- Docs / workflow -------------------------------------------------------
 for rel in ("README.md", "LICENSE", "NOTICE.md", "SECURITY.md",
             "PRIVACY.md", "TERMS.md", "docs/RELEASE_NOTES.md",
