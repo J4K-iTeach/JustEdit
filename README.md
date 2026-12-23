@@ -1,15 +1,47 @@
+<div align="center">
+
 # JustEdit
 
-A fast, stable text and code editor for Android.
+### Just edit. Fast, accurate, full-featured code editing for Android.
 
-**Version:** 0.1.1 (V0.1.1)
-**Package:** `com.j4k.justedit`
-**Powered by J4K iTeach, Inc.**
+[![Version](https://img.shields.io/badge/version-V0.1.1-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-14102E)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![APK size](https://img.shields.io/badge/APK-~2.9%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![License](https://img.shields.io/badge/license-MIT-7C3AED)](LICENSE)
+[![Offline](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20trackers%20%C2%B7%20offline-14102E)](PRIVACY.md)
 
-JustEdit has its own identity: ink indigo `#14102E`, violet `#7C3AED`
-(the same brand color in light and dark), and cyan `#22D3EE` accents,
-with the Code Slash logo. No ads, no trackers, works fully offline.
-Your files never leave your device.
+**[⬇ Download JustEdit V0.1.1](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
+
+</div>
+
+JustEdit is a lightweight yet full-featured text and code editor built
+for accuracy and speed on real phones: 26-language syntax highlighting,
+multiple tabs, a built-in File Station, regex search and replace,
+encoding-safe saving, and a large-file mode that stays responsive.
+No ads, no trackers, fully offline — your files never leave your device.
+
+JustEdit has its own identity: the **Code Slash** logo, ink indigo
+`#14102E`, violet `#7C3AED` (the same brand color in light and dark),
+and cyan `#22D3EE` accents.
+
+| | |
+|---|---|
+| **Version** | V0.1.1 |
+| **Package** | `com.j4k.justedit` |
+| **Requires** | Android 8.0 (API 26) or higher |
+| **APK** | One universal APK, about 2.9 MB |
+| **Powered by** | J4K iTeach, Inc. |
+
+## Download and install
+
+1. Open the [latest release](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest).
+2. Download **`JustEdit.apk`**.
+3. Install it on your phone. Updates install over previous versions
+   with the same signature; no uninstall is needed between V0.1.x builds.
+
+> Current builds are debug-signed until a permanent keystore is
+> configured. Switching to the permanent signature later will require
+> one uninstall and reinstall.
 
 ## Features
 
@@ -60,7 +92,7 @@ Your files never leave your device.
 ## Build
 
 Requirements: JDK 17 and Gradle 9.3.1 (CI uses
-`gradle/actions/setup-gradle@v4`). Android SDK platform 35.
+`gradle/actions/setup-gradle@v4`). Android SDK platform 37.
 
 ```sh
 gradle :app:assembleRelease
