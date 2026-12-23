@@ -719,18 +719,21 @@ public class MainActivity extends Activity {
             showAbout();
         }));
 
-        // Pinned at the very bottom of the drawer (below the scrolling
-        // list): an available GitHub update appears here.
-        drawer.addView(drawerUpdateFooter());
+        // Download banner pinned at the very bottom of the drawer -
+        // but ONLY when a newer GitHub release exists. No new release,
+        // no button: it stays completely hidden.
+        if (updateAvailable()) {
+            drawer.addView(drawerUpdateFooter());
+        }
     }
 
     private String appVersion() {
         try {
             String version = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
-            return version == null ? "0.3.1" : version;
+            return version == null ? "0.3.2" : version;
         } catch (Exception e) {
-            return "0.3.1";
+            return "0.3.2";
         }
     }
 
@@ -759,16 +762,18 @@ public class MainActivity extends Activity {
                 && compareVersions(latest, appVersion()) > 0;
     }
 
-    /** Bottom-of-drawer footer: update banner, or version + check. */
+    /**
+     * Download banner at the very bottom of the drawer. Only ever
+     * added when updateAvailable() is true - hidden otherwise.
+     */
     private View drawerUpdateFooter() {
-        boolean available = updateAvailable();
         LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setPadding(dp(16), dp(12), dp(12), dp(12));
-        footer.setBackgroundColor(available ? Theme.VIOLET : theme.surface2);
-        footer.addView(iconView(R.drawable.ic_update,
-                available ? "onAccent" : "accent", 24, false));
+        footer.setBackgroundColor(Theme.VIOLET);
+        footer.addView(iconView(R.drawable.ic_update, "onAccent", 24,
+                false));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(14), 0, dp(8), 0);
@@ -776,54 +781,40 @@ public class MainActivity extends Activity {
         title.setTextSize(14);
         title.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
+        title.setText("Update available \u2014 V"
+                + settings.latestVersion());
+        title.setTextColor(Color.WHITE);
         TextView sub = new TextView(this);
         sub.setTextSize(12);
-        if (available) {
-            title.setText("Update available \u2014 V"
-                    + settings.latestVersion());
-            title.setTextColor(Color.WHITE);
-            sub.setText("Tap to open the GitHub release");
-            sub.setTextColor(Color.rgb(0xED, 0xE9, 0xFE));
-        } else {
-            title.setText("JustEdit V" + appVersion());
-            title.setTextColor(theme.text);
-            sub.setText(updateChecking ? "Checking for updates\u2026"
-                    : settings.lastUpdateCheck() > 0
-                            ? "Up to date \u00B7 tap to check again"
-                            : "Tap to check for updates");
-            sub.setTextColor(theme.muted);
-        }
+        sub.setText("Tap to download the new release");
+        sub.setTextColor(Color.rgb(0xED, 0xE9, 0xFE));
         texts.addView(title);
         texts.addView(sub);
         footer.addView(texts, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        footer.addView(iconView(R.drawable.ic_chevron_right,
-                available ? "onAccent" : "muted", 20, false));
+        footer.addView(iconView(R.drawable.ic_chevron_right, "onAccent",
+                20, false));
         footer.setOnClickListener(v -> {
-            if (updateAvailable()) {
-                String url = settings.latestUrl();
-                if (url == null || url.isEmpty()) {
-                    url = "https://github.com/J4K-iTeach/JustEdit"
-                            + "/releases/tag/justedit-latest";
-                }
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse(url)));
-                } catch (Exception e) {
-                    toast("No browser available");
-                }
-            } else {
-                checkForUpdates(true);
+            String url = settings.latestUrl();
+            if (url == null || url.isEmpty()) {
+                url = "https://github.com/J4K-iTeach/JustEdit"
+                        + "/releases/tag/justedit-latest";
+            }
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(url)));
+            } catch (Exception e) {
+                toast("No browser available");
             }
         });
         return footer;
     }
 
-    /** Automatic check at most every 6 hours, only if enabled. */
+    /** Automatic check at most once an hour, only if enabled. */
     private void maybeCheckForUpdates() {
         if (!settings.checkUpdates()) return;
         long age = System.currentTimeMillis() - settings.lastUpdateCheck();
-        if (age >= 0 && age < 6L * 60 * 60 * 1000) return;
+        if (age >= 0 && age < 60L * 60 * 1000) return;
         checkForUpdates(false);
     }
 
@@ -995,6 +986,7 @@ public class MainActivity extends Activity {
 
     private void openDrawer() {
         rebuildDrawer();
+        maybeCheckForUpdates();
         drawerScrim.setVisibility(View.VISIBLE);
         drawer.setVisibility(View.VISIBLE);
         drawer.bringToFront();
@@ -2891,10 +2883,11 @@ public class MainActivity extends Activity {
             LinearLayout updates = panelCard();
             panelSwitchRow(updates, R.drawable.ic_update,
                     "Check for updates",
-                    "Ask GitHub for a newer release; an available "
-                            + "update appears at the bottom of the "
-                            + "left menu. No file or personal data "
-                            + "is sent",
+                    "Ask GitHub for a newer release; the download "
+                            + "button stays hidden and only appears "
+                            + "at the bottom of the left menu when "
+                            + "a new release exists. No file or "
+                            + "personal data is sent",
                     settings.checkUpdates(),
                     value -> {
                         settings.setCheckUpdates(value);
@@ -3061,6 +3054,10 @@ public class MainActivity extends Activity {
             LinearLayout credits = panelCard();
             panelInfoRow(credits, R.drawable.ic_info, "Sora Editor",
                     "Editor engine by Rosemoe, licensed under LGPL-2.1.");
+            panelInfoRow(credits, R.drawable.ic_palette,
+                    "Material Symbols",
+                    "Premium rounded icons by Google, licensed under "
+                            + "Apache License 2.0.");
             panelInfoRow(credits, R.drawable.ic_properties, "Package",
                     "com.j4k.justedit");
         });

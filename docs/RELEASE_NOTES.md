@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/J4K-iTeach/JustEdit/main/docs/justedit-logo.svg" width="120" alt="JustEdit Code Slash logo"></p>
 
-## JustEdit V0.3.1 — Just edit. Fast, accurate, full-featured.
+## JustEdit V0.3.2 — Just edit. Fast, accurate, full-featured.
 
 A lightweight code editor for Android with 26-language syntax
 highlighting, multiple tabs, a built-in File Station, regex search
@@ -17,24 +17,21 @@ works fully offline. **Powered by J4K iTeach, Inc.**
 
 ### What's new
 
-- **Update banner in the left menu**: when a newer release is
-  published on GitHub, "Update available" appears pinned at the very
-  bottom of the drawer (the three-line menu) — tap it to open the
-  release page. The check runs at most every 6 hours, can be turned
-  off in Settings → Updates, and sends no file or personal data.
-  The drawer footer also shows your version and lets you check
-  manually with one tap
-- **Panel headers fixed**: the back arrow and the title (Settings,
-  About, Storage Manager, Help, File Station, Properties) now sit
-  on the same centered line, with a larger 18sp title
-- **Icon system rebuilt** on the Material 24dp grid: one consistent
-  stroke weight, glyphs inside the 20dp live area, optically
-  centered — including a correctly centered back arrow, outline
-  folder/file/save/storage icons, a smooth eye, a proper circular
-  refresh arrow, and a new update icon. Drawer and panel icons use
-  the standard 24dp size
-- About page version line fixed (it showed a literal code instead
-  of the separator dot) and now always shows the real app version
+- **Premium icons, not hand-drawn**: every UI icon is now Google's
+  official **Material Symbols Rounded** set (browsed and fetched
+  from fonts.google.com/icons, Apache License 2.0), weight 500 -
+  the same premium rounded style as Google's own apps. Real gear
+  for Settings, real folder/file/save/search glyphs, proper
+  back arrow, cloud backup/restore, and more, all optically
+  consistent at every size
+- **Update button hidden until it matters**: the download banner
+  at the very bottom of the left menu now stays completely hidden
+  and only appears when a newer GitHub release actually exists.
+  No new release, no button. The check runs at most once an hour
+  (and when you open the menu), can be turned off in
+  Settings → Updates, and sends no file or personal data
+- Panel headers (back arrow + title on one centered line) and the
+  About version line fixes from V0.3.1 remain
 
 ### Editor highlights
 
