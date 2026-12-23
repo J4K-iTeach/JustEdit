@@ -6,13 +6,13 @@
 
 ### Just edit. Fast, accurate, full-featured code editing for Android.
 
-[![Version](https://img.shields.io/badge/version-V0.3.0-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![Version](https://img.shields.io/badge/version-V0.3.1-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-14102E)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![APK size](https://img.shields.io/badge/APK-~3%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![License](https://img.shields.io/badge/license-MIT-7C3AED)](LICENSE)
 [![Offline](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20trackers%20%C2%B7%20offline-14102E)](PRIVACY.md)
 
-**[⬇ Download JustEdit V0.3.0](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
+**[⬇ Download JustEdit V0.3.1](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
 
 </div>
 
@@ -21,7 +21,9 @@ for accuracy and speed on real phones: 26-language syntax highlighting,
 multiple tabs, a built-in File Station, regex search and replace,
 encoding-safe saving, and Huge File Mode that opens files of
 any size - MB or GB - by streaming.
-No ads, no trackers, fully offline — your files never leave your device.
+No ads, no trackers — editing works fully offline and your files
+never leave your device. The only network use is the optional
+GitHub update check (Settings → Updates).
 
 JustEdit has its own identity: the **Code Slash** logo, ink indigo
 `#14102E`, violet `#7C3AED` (the same brand color in light and dark),
@@ -29,7 +31,7 @@ and cyan `#22D3EE` accents.
 
 | | |
 |---|---|
-| **Version** | V0.3.0 |
+| **Version** | V0.3.1 |
 | **Package** | `com.j4k.justedit` |
 | **Requires** | Android 8.0 (API 26) or higher |
 | **APK** | One universal APK, about 3 MB |
@@ -42,9 +44,9 @@ and cyan `#22D3EE` accents.
 3. Install it on your phone. Updates install over previous
    permanently signed versions.
 
-> V0.3.0 is a **permanently signed full release** and installs over
-> V0.2.0. Coming from V0.1.x, uninstall the previous version once
-> first; every later update installs over.
+> V0.3.1 is a **permanently signed full release** and installs over
+> V0.2.0 and later. Coming from V0.1.x, uninstall the previous
+> version once first; every later update installs over.
 
 ## Features
 
@@ -63,7 +65,11 @@ and cyan `#22D3EE` accents.
   (breadcrumb, in-folder search, pin, rename, delete, new file/folder),
   with recent/pinned files and the system picker as fallback
 - Full-screen Settings, About, Help, Storage Manager, and Properties
-  panels with original vector icons
+  panels with original vector icons on a structured 24dp grid
+- **Update check**: when a newer GitHub release is published, an
+  "Update available" banner appears at the very bottom of the left
+  menu; tap it to open the release. Optional, throttled, and it sends
+  no file or personal data
 - Tools: go to line, insert color, insert date/time, format JSON,
   sort lines, remove duplicate lines, trim trailing spaces,
   upper/lowercase, statistics and file properties

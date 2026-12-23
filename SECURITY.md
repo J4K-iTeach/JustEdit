@@ -1,12 +1,14 @@
 # Security Policy
 
-JustEdit is an offline text and code editor.
+JustEdit is a text and code editor that works fully offline.
 
 - Files are accessed only through the Android Storage Access Framework.
   The app never requests all-files access and only sees files and
   folders the user explicitly picks.
-- The app makes no network connections, contains no ads, and includes
-  no analytics or tracking SDKs.
+- The app contains no ads and includes
+  no analytics or tracking SDKs. Its only network use is the
+  optional GitHub update check (Settings > Updates), which sends
+  no file contents or personal data.
 - Drafts, recent-file lists, settings, and crash logs are stored in
   app-private storage. Android backup is disabled for the app.
 - Binary files are never edited as text; they open as a read-only hex

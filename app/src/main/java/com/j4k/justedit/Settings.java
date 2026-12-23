@@ -45,6 +45,18 @@ final class Settings {
     String defaultEncoding() { return prefs.getString("default_encoding", "UTF-8"); }
     void setDefaultEncoding(String v) { prefs.edit().putString("default_encoding", v).apply(); }
 
+    boolean checkUpdates() { return prefs.getBoolean("check_updates", true); }
+    void setCheckUpdates(boolean v) { prefs.edit().putBoolean("check_updates", v).apply(); }
+
+    long lastUpdateCheck() { return prefs.getLong("last_update_check", 0L); }
+    String latestVersion() { return prefs.getString("latest_version", ""); }
+    String latestUrl() { return prefs.getString("latest_url", ""); }
+    void setUpdateInfo(long when, String version, String url) {
+        prefs.edit().putLong("last_update_check", when)
+                .putString("latest_version", version)
+                .putString("latest_url", url).apply();
+    }
+
     String storageTreeUri() { return prefs.getString("storage_tree_uri", ""); }
     void setStorageTreeUri(String v) { prefs.edit().putString("storage_tree_uri", v).apply(); }
 
@@ -74,6 +86,7 @@ final class Settings {
             o.put("autosave_interval", autosaveIntervalSec());
             o.put("resume_session", resumeSession());
             o.put("default_encoding", defaultEncoding());
+            o.put("check_updates", checkUpdates());
             return o.toString(2);
         } catch (JSONException e) {
             return "{}";
@@ -93,6 +106,7 @@ final class Settings {
             if (o.has("autosave_interval")) setAutosaveIntervalSec(o.optInt("autosave_interval", 30));
             if (o.has("resume_session")) setResumeSession(o.optBoolean("resume_session", true));
             if (o.has("default_encoding")) setDefaultEncoding(o.optString("default_encoding", "UTF-8"));
+            if (o.has("check_updates")) setCheckUpdates(o.optBoolean("check_updates", true));
             return true;
         } catch (JSONException e) {
             return false;

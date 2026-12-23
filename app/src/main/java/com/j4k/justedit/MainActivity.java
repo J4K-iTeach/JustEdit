@@ -41,13 +41,17 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -58,6 +62,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -69,7 +74,7 @@ import io.github.rosemoe.sora.widget.CodeEditor;
 import io.github.rosemoe.sora.widget.EditorSearcher;
 
 /**
- * JustEdit V0.3.0 - original QuickEdit-style code editor.
+ * JustEdit - original QuickEdit-style code editor.
  * Identity: ink indigo + violet + cyan (not J4K green). Same layout and
  * same violet brand color in light and dark.
  */
@@ -118,6 +123,7 @@ public class MainActivity extends Activity {
     private List<FsEntry> fsEntries = new ArrayList<>();
     private String fsFilter = "";
     private boolean fsLoading;
+    private boolean updateChecking;
     private String fsLoadedDocId;
     private boolean fsSkipNextLoad;
     private boolean fsLoadPending;
@@ -167,6 +173,7 @@ public class MainActivity extends Activity {
         updateStatus();
         checkCrashLog();
         scheduleAutosave();
+        maybeCheckForUpdates();
     }
 
     @Override
@@ -648,7 +655,7 @@ public class MainActivity extends Activity {
         name.setTextColor(Color.WHITE);
         headerText.addView(name);
         TextView sub = new TextView(this);
-        sub.setText("V0.3.0  \u00B7  Powered by J4K iTeach, Inc.");
+        sub.setText("V" + appVersion() + "  \u00B7  Powered by J4K iTeach, Inc.");
         sub.setTextSize(12);
         sub.setTextColor(Color.rgb(0xC4, 0xB5, 0xFD));
         headerText.addView(sub);
@@ -711,6 +718,192 @@ public class MainActivity extends Activity {
             closeDrawer();
             showAbout();
         }));
+
+        // Pinned at the very bottom of the drawer (below the scrolling
+        // list): an available GitHub update appears here.
+        drawer.addView(drawerUpdateFooter());
+    }
+
+    private String appVersion() {
+        try {
+            String version = getPackageManager()
+                    .getPackageInfo(getPackageName(), 0).versionName;
+            return version == null ? "0.3.1" : version;
+        } catch (Exception e) {
+            return "0.3.1";
+        }
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] pa = a.split("\\.");
+        String[] pb = b.split("\\.");
+        for (int i = 0; i < Math.max(pa.length, pb.length); i++) {
+            int va = i < pa.length ? parseVersionPart(pa[i]) : 0;
+            int vb = i < pb.length ? parseVersionPart(pb[i]) : 0;
+            if (va != vb) return Integer.compare(va, vb);
+        }
+        return 0;
+    }
+
+    private static int parseVersionPart(String part) {
+        try {
+            return Integer.parseInt(part.replaceAll("[^0-9].*$", ""));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private boolean updateAvailable() {
+        String latest = settings.latestVersion();
+        return !latest.isEmpty()
+                && compareVersions(latest, appVersion()) > 0;
+    }
+
+    /** Bottom-of-drawer footer: update banner, or version + check. */
+    private View drawerUpdateFooter() {
+        boolean available = updateAvailable();
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(dp(16), dp(12), dp(12), dp(12));
+        footer.setBackgroundColor(available ? Theme.VIOLET : theme.surface2);
+        footer.addView(iconView(R.drawable.ic_update,
+                available ? "onAccent" : "accent", 24, false));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(14), 0, dp(8), 0);
+        TextView title = new TextView(this);
+        title.setTextSize(14);
+        title.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        TextView sub = new TextView(this);
+        sub.setTextSize(12);
+        if (available) {
+            title.setText("Update available \u2014 V"
+                    + settings.latestVersion());
+            title.setTextColor(Color.WHITE);
+            sub.setText("Tap to open the GitHub release");
+            sub.setTextColor(Color.rgb(0xED, 0xE9, 0xFE));
+        } else {
+            title.setText("JustEdit V" + appVersion());
+            title.setTextColor(theme.text);
+            sub.setText(updateChecking ? "Checking for updates\u2026"
+                    : settings.lastUpdateCheck() > 0
+                            ? "Up to date \u00B7 tap to check again"
+                            : "Tap to check for updates");
+            sub.setTextColor(theme.muted);
+        }
+        texts.addView(title);
+        texts.addView(sub);
+        footer.addView(texts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        footer.addView(iconView(R.drawable.ic_chevron_right,
+                available ? "onAccent" : "muted", 20, false));
+        footer.setOnClickListener(v -> {
+            if (updateAvailable()) {
+                String url = settings.latestUrl();
+                if (url == null || url.isEmpty()) {
+                    url = "https://github.com/J4K-iTeach/JustEdit"
+                            + "/releases/tag/justedit-latest";
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(url)));
+                } catch (Exception e) {
+                    toast("No browser available");
+                }
+            } else {
+                checkForUpdates(true);
+            }
+        });
+        return footer;
+    }
+
+    /** Automatic check at most every 6 hours, only if enabled. */
+    private void maybeCheckForUpdates() {
+        if (!settings.checkUpdates()) return;
+        long age = System.currentTimeMillis() - settings.lastUpdateCheck();
+        if (age >= 0 && age < 6L * 60 * 60 * 1000) return;
+        checkForUpdates(false);
+    }
+
+    /**
+     * Ask GitHub for the justedit-latest release and compare its version
+     * with this build. Sends no file or personal data - a plain GET.
+     * Result is cached; the drawer footer shows an available update.
+     */
+    private void checkForUpdates(boolean manual) {
+        if (updateChecking) return;
+        if (!manual && !settings.checkUpdates()) return;
+        updateChecking = true;
+        if (drawer != null && drawer.getVisibility() == View.VISIBLE) {
+            rebuildDrawer();
+        }
+        new Thread(() -> {
+            String version = null;
+            String url = "";
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(
+                        "https://api.github.com/repos/J4K-iTeach/JustEdit"
+                                + "/releases/tags/justedit-latest")
+                        .openConnection();
+                connection.setConnectTimeout(6000);
+                connection.setReadTimeout(6000);
+                connection.setRequestProperty("Accept",
+                        "application/vnd.github+json");
+                connection.setRequestProperty("User-Agent",
+                        "JustEdit/" + appVersion());
+                if (connection.getResponseCode() == 200) {
+                    StringBuilder body = new StringBuilder();
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(
+                                    connection.getInputStream(),
+                                    StandardCharsets.UTF_8))) {
+                        char[] buffer = new char[4096];
+                        int read;
+                        while ((read = reader.read(buffer)) > 0
+                                && body.length() < 262144) {
+                            body.append(buffer, 0, read);
+                        }
+                    }
+                    JSONObject release = new JSONObject(body.toString());
+                    Matcher matcher = Pattern.compile(
+                            "V?(\\d+\\.\\d+\\.\\d+)")
+                            .matcher(release.optString("name", ""));
+                    if (matcher.find()) version = matcher.group(1);
+                    url = release.optString("html_url", "");
+                }
+            } catch (Exception ignored) {
+                // Offline or GitHub unreachable: keep the cached state.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            final String foundVersion = version;
+            final String foundUrl = url;
+            runOnUiThread(() -> {
+                updateChecking = false;
+                if (foundVersion != null) {
+                    settings.setUpdateInfo(System.currentTimeMillis(),
+                            foundVersion, foundUrl);
+                }
+                if (drawer != null
+                        && drawer.getVisibility() == View.VISIBLE) {
+                    rebuildDrawer();
+                }
+                if (manual) {
+                    if (foundVersion == null) {
+                        toast("Could not check - no connection to GitHub");
+                    } else if (updateAvailable()) {
+                        toast("Update available: V" + foundVersion
+                                + " - see the bottom of the menu");
+                    } else {
+                        toast("JustEdit V" + appVersion()
+                                + " is up to date");
+                    }
+                }
+            });
+        }, "justedit-update-check").start();
     }
 
     private TextView drawerHeader(String text) {
@@ -730,7 +923,7 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), dp(10), dp(12), dp(10));
-        row.addView(iconView(iconRes, "accent", 22, false));
+        row.addView(iconView(iconRes, "accent", 24, false));
         TextView label = new TextView(this);
         label.setText(text);
         label.setTextSize(14);
@@ -2376,11 +2569,14 @@ public class MainActivity extends Activity {
         themedSurfaces.add(header);
         header.addView(iconButton(R.drawable.ic_back, "Back", "text",
                 v -> onBackPressed()));
-        panelTitle = label("", 16, "text");
+        panelTitle = label("", 18, "text");
         panelTitle.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
         panelTitle.setSingleLine(true);
         panelTitle.setEllipsize(TextUtils.TruncateAt.END);
+        // Same vertical center as the back icon - never top-aligned.
+        panelTitle.setGravity(Gravity.CENTER_VERTICAL);
+        panelTitle.setPadding(dp(2), 0, dp(8), 0);
         header.addView(panelTitle, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         panelActions = new LinearLayout(this);
@@ -2388,7 +2584,7 @@ public class MainActivity extends Activity {
         panelActions.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(panelActions);
         panelOverlay.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
 
         ScrollView scroll = new ScrollView(this);
         panelContent = new LinearLayout(this);
@@ -2461,7 +2657,7 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(10), dp(10), dp(10), dp(10));
-        if (iconRes != 0) row.addView(iconView(iconRes, "accent", 22, false));
+        if (iconRes != 0) row.addView(iconView(iconRes, "accent", 24, false));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(iconRes != 0 ? dp(14) : 0, 0, dp(8), 0);
@@ -2498,7 +2694,7 @@ public class MainActivity extends Activity {
             row.addView(valueView);
         }
         if (listener != null) {
-            row.addView(iconView(R.drawable.ic_chevron_right, "muted", 18,
+            row.addView(iconView(R.drawable.ic_chevron_right, "muted", 20,
                     false));
             row.setOnClickListener(listener);
         }
@@ -2691,6 +2887,27 @@ public class MainActivity extends Activity {
                     "Folder access, drafts, cache", null,
                     v -> showStorageManager());
 
+            panelSection("Updates");
+            LinearLayout updates = panelCard();
+            panelSwitchRow(updates, R.drawable.ic_update,
+                    "Check for updates",
+                    "Ask GitHub for a newer release; an available "
+                            + "update appears at the bottom of the "
+                            + "left menu. No file or personal data "
+                            + "is sent",
+                    settings.checkUpdates(),
+                    value -> {
+                        settings.setCheckUpdates(value);
+                        if (value) maybeCheckForUpdates();
+                    });
+            panelActionRow(updates, R.drawable.ic_refresh,
+                    "Check now",
+                    updateAvailable()
+                            ? "V" + settings.latestVersion()
+                                    + " is available"
+                            : "Current version V" + appVersion(),
+                    null, v -> checkForUpdates(true));
+
             panelSection("Backup");
             LinearLayout backup = panelCard();
             panelActionRow(backup, R.drawable.ic_backup,
@@ -2808,7 +3025,8 @@ public class MainActivity extends Activity {
             name.setPadding(0, dp(10), 0, 0);
             hero.addView(name);
             TextView version = new TextView(this);
-            version.setText("V0.3.0  \\u00B7  Powered by J4K iTeach, Inc.");
+            version.setText("V" + appVersion()
+                    + "  \u00B7  Powered by J4K iTeach, Inc.");
             version.setTextSize(13);
             version.setTextColor(theme.muted);
             hero.addView(version);
@@ -2827,8 +3045,17 @@ public class MainActivity extends Activity {
             panelInfoRow(features, R.drawable.ic_save, "Silent restore",
                     "Tabs and unsaved drafts return exactly as left.");
             panelInfoRow(features, R.drawable.ic_eye, "Private by design",
-                    "No ads, no trackers, works offline. Your files never "
-                            + "leave your device.");
+                    "No ads, no trackers. Editing works fully offline "
+                            + "and your files never leave your device. "
+                            + "The only network use is the optional "
+                            + "GitHub update check.");
+            panelActionRow(features, R.drawable.ic_update, "Updates",
+                    updateAvailable()
+                            ? "V" + settings.latestVersion()
+                                    + " is available - open the left "
+                                    + "menu, it is at the very bottom"
+                            : "Check GitHub for a newer release",
+                    null, v -> checkForUpdates(true));
 
             panelSection("Credits");
             LinearLayout credits = panelCard();
@@ -3621,7 +3848,8 @@ public class MainActivity extends Activity {
 
             panelSection("App");
             LinearLayout app = panelCard();
-            panelActionRow(app, R.drawable.ic_info, "JustEdit V0.3.0",
+            panelActionRow(app, R.drawable.ic_info,
+                    "JustEdit V" + appVersion(),
                     "Package com.j4k.justedit", null, null);
             panelActionRow(app, R.drawable.ic_storage, "Open File Station",
                     null, null, v -> showFileStation());

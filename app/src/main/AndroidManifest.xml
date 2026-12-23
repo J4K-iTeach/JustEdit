@@ -3,7 +3,10 @@
 
     <!-- No broad storage permission. Files are opened through the system
          Storage Access Framework picker, so JustEdit only ever sees files
-         the user explicitly chose. -->
+         the user explicitly chose. INTERNET is used only for the optional
+         GitHub update check (Settings > Updates); no file or personal
+         data is ever sent. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"

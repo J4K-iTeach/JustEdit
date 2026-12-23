@@ -8,5 +8,6 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M6,3L14,3L18,7L18,21L6,21Z"/>
+        android:fillType="evenOdd"
+        android:pathData="M6,3L14,3L18,7L18,21L6,21ZM8,5L13,5L16,8L16,19L8,19Z"/>
 </vector>

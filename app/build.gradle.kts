@@ -12,8 +12,8 @@ android {
         applicationId = "com.j4k.justedit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.3.1"
     }
 
     // Permanent signing only. CI provides the keystore through GitHub
