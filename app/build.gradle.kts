@@ -4,7 +4,9 @@ plugins {
 
 android {
     namespace = "com.j4k.justedit"
-    compileSdk = 35
+    // AGP 9.1.1 + current AndroidX/Sora AAR metadata need a newer
+    // compileSdk than 35 (LeafHost builds on the same runner with 37).
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.j4k.justedit"
