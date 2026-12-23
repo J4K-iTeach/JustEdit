@@ -12,17 +12,17 @@ android {
         applicationId = "com.j4k.justedit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
     }
 
-    // Permanent signing when CI provides a keystore; otherwise the first
-    // builds are debug-signed (see README: a permanent keystore must be
-    // set before public release, and switching signature needs reinstall).
+    // Permanent signing only. CI provides the keystore through GitHub
+    // Secrets; the build fails if it is missing.
     val ksPath = System.getenv("KEYSTORE_PATH")
     if (!ksPath.isNullOrBlank()) {
         signingConfigs {
             create("permanent") {
+                storeType = "PKCS12"
                 storeFile = file(ksPath)
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
@@ -37,12 +37,16 @@ android {
             isShrinkResources = false
             if (!ksPath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("permanent")
+                println("::notice::JustEdit release signing: permanent keystore configured")
             } else {
-                // No permanent keystore yet: sign with the debug key so
-                // the release APK is installable (app-release.apk, not
-                // app-release-unsigned.apk). Switching to the permanent
-                // keystore later requires one uninstall/reinstall.
-                signingConfig = signingConfigs.getByName("debug")
+                // Full release only: never fall back to another signature.
+                // CI must provide the permanent keystore secrets.
+                throw GradleException(
+                    "Permanent signing required: set KEYSTORE_PATH " +
+                        "(CI secrets JUSTEDIT_KEYSTORE_BASE64, " +
+                        "KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). " +
+                        "Unsigned releases are not allowed."
+                )
             }
         }
         debug {

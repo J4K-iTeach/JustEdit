@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/J4K-iTeach/JustEdit/main/docs/justedit-logo.svg" width="120" alt="JustEdit Code Slash logo"></p>
 
-## JustEdit V0.1.1 — Just edit. Fast, accurate, full-featured.
+## JustEdit V0.2.0 — Just edit. Fast, accurate, full-featured.
 
 A lightweight code editor for Android with 26-language syntax
 highlighting, multiple tabs, a built-in File Station, regex search
@@ -11,9 +11,11 @@ offline. **Powered by J4K iTeach, Inc.**
 
 - **`JustEdit.apk`** — one universal APK, about 3 MB
 - Requires **Android 8.0 (API 26)** or higher
-- Installs over V0.1.0 with the same signature; no uninstall needed
+- **Permanently signed full release**
+- Coming from V0.1.x? Uninstall the previous version once, then
+  install V0.2.0; every later update installs over
 
-### What's new in V0.1.1
+### What's new
 
 Big interface and system update based on first phone testing:
 
@@ -53,7 +55,7 @@ Big interface and system update based on first phone testing:
 
 - Files up to 50 MB open; files over 10 MB use Large mode
   (word wrap and autocomplete off) to stay responsive
-- This build is debug-signed until a permanent keystore is
-  configured; switching signature later needs one reinstall
+- Permanently signed with the JustEdit release key; the keystore is
+  kept private and is never committed to this repository
 - Source, issues, and documentation:
   https://github.com/J4K-iTeach/JustEdit

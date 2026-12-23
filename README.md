@@ -6,13 +6,13 @@
 
 ### Just edit. Fast, accurate, full-featured code editing for Android.
 
-[![Version](https://img.shields.io/badge/version-V0.1.1-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![Version](https://img.shields.io/badge/version-V0.2.0-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-14102E)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![APK size](https://img.shields.io/badge/APK-~3%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![License](https://img.shields.io/badge/license-MIT-7C3AED)](LICENSE)
 [![Offline](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20trackers%20%C2%B7%20offline-14102E)](PRIVACY.md)
 
-**[⬇ Download JustEdit V0.1.1](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
+**[⬇ Download JustEdit V0.2.0](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
 
 </div>
 
@@ -28,7 +28,7 @@ and cyan `#22D3EE` accents.
 
 | | |
 |---|---|
-| **Version** | V0.1.1 |
+| **Version** | V0.2.0 |
 | **Package** | `com.j4k.justedit` |
 | **Requires** | Android 8.0 (API 26) or higher |
 | **APK** | One universal APK, about 3 MB |
@@ -41,9 +41,9 @@ and cyan `#22D3EE` accents.
 3. Install it on your phone. Updates install over previous versions
    with the same signature; no uninstall is needed between V0.1.x builds.
 
-> Current builds are debug-signed until a permanent keystore is
-> configured. Switching to the permanent signature later will require
-> one uninstall and reinstall.
+> V0.2.0 is the first **permanently signed full release**. If you
+> installed a V0.1.x build, uninstall it once before installing
+> V0.2.0; every later update installs over.
 
 ## Features
 
@@ -107,12 +107,12 @@ There is no native code, so a single universal APK is produced.
 
 ### Signing
 
-The first builds are **debug-signed** unless CI secrets provide a
-permanent keystore (`JUSTEDIT_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
-`KEY_ALIAS`, `KEY_PASSWORD`). A permanent keystore must be set before
-public release so updates install over previous versions. Switching
-from the debug signature to the permanent signature requires
-uninstalling the debug-signed build once.
+Release builds are **permanently signed only**, and the build
+fails if the keystore is missing.
+CI provides the permanent keystore through GitHub Secrets
+(`JUSTEDIT_KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+`KEY_PASSWORD`); the keystore itself is never committed to this repo.
+Updates install over previous permanently-signed versions.
 
 ## Project layout
 
