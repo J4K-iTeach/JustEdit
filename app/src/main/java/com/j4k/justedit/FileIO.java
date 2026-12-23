@@ -39,6 +39,13 @@ final class FileIO {
         boolean binary;
     }
 
+    /** Thrown when a file exceeds the full-editing cap; route to Huge mode. */
+    static final class TooLargeException extends IOException {
+        TooLargeException() {
+            super("File exceeds the 50 MB full-editing limit");
+        }
+    }
+
     private FileIO() {}
 
     static byte[] readAll(InputStream in, long maxBytes) throws IOException {
@@ -49,7 +56,7 @@ final class FileIO {
         while ((n = in.read(buf)) != -1) {
             total += n;
             if (total > maxBytes) {
-                throw new IOException("File is larger than the V0.1 limit of 50 MB.");
+                throw new TooLargeException();
             }
             out.write(buf, 0, n);
         }

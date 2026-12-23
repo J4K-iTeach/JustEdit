@@ -105,8 +105,8 @@ check('android:label="@string/app_name"' in manifest, "manifest label is JustEdi
 check(".MainActivity" in manifest, "manifest declares MainActivity")
 
 gradle = read(os.path.join(ROOT, "app/build.gradle.kts"))
-for needle in ('applicationId = "com.j4k.justedit"', "versionCode = 3",
-               'versionName = "0.2.0"', "minSdk = 26", "targetSdk = 35",
+for needle in ('applicationId = "com.j4k.justedit"', "versionCode = 4",
+               'versionName = "0.3.0"', "minSdk = 26", "targetSdk = 35",
                "io.github.rosemoe:editor:0.24.4",
                "io.github.rosemoe:language-textmate:0.24.4",
                "desugar_jdk_libs:2.1.5", "isCoreLibraryDesugaringEnabled = true"):
@@ -138,7 +138,7 @@ for name in sorted(os.listdir(JAVA_DIR)):
         java_sources[name] = read(os.path.join(JAVA_DIR, name))
 
 for name, src in java_sources.items():
-    for kind, res in re.findall(r"\bR\.(\w+)\.(\w+)", src):
+    for kind, res in re.findall(r"(?<!android\.)\bR\.(\w+)\.(\w+)", src):
         check(res in res_names.get(kind, set()),
               f"{name}: R.{kind}.{res} exists")
     for asset in re.findall(r'"(textmate/[^"]+)"', src):

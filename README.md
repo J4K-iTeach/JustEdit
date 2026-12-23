@@ -6,20 +6,21 @@
 
 ### Just edit. Fast, accurate, full-featured code editing for Android.
 
-[![Version](https://img.shields.io/badge/version-V0.2.0-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![Version](https://img.shields.io/badge/version-V0.3.0-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-14102E)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![APK size](https://img.shields.io/badge/APK-~3%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![License](https://img.shields.io/badge/license-MIT-7C3AED)](LICENSE)
 [![Offline](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20trackers%20%C2%B7%20offline-14102E)](PRIVACY.md)
 
-**[⬇ Download JustEdit V0.2.0](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
+**[⬇ Download JustEdit V0.3.0](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
 
 </div>
 
 JustEdit is a lightweight yet full-featured text and code editor built
 for accuracy and speed on real phones: 26-language syntax highlighting,
 multiple tabs, a built-in File Station, regex search and replace,
-encoding-safe saving, and a large-file mode that stays responsive.
+encoding-safe saving, and Huge File Mode that opens files of
+any size - MB or GB - by streaming.
 No ads, no trackers, fully offline — your files never leave your device.
 
 JustEdit has its own identity: the **Code Slash** logo, ink indigo
@@ -28,7 +29,7 @@ and cyan `#22D3EE` accents.
 
 | | |
 |---|---|
-| **Version** | V0.2.0 |
+| **Version** | V0.3.0 |
 | **Package** | `com.j4k.justedit` |
 | **Requires** | Android 8.0 (API 26) or higher |
 | **APK** | One universal APK, about 3 MB |
@@ -38,12 +39,12 @@ and cyan `#22D3EE` accents.
 
 1. Open the [latest release](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest).
 2. Download **`JustEdit.apk`**.
-3. Install it on your phone. Updates install over previous versions
-   with the same signature; no uninstall is needed between V0.1.x builds.
+3. Install it on your phone. Updates install over previous
+   permanently signed versions.
 
-> V0.2.0 is the first **permanently signed full release**. If you
-> installed a V0.1.x build, uninstall it once before installing
-> V0.2.0; every later update installs over.
+> V0.3.0 is a **permanently signed full release** and installs over
+> V0.2.0. Coming from V0.1.x, uninstall the previous version once
+> first; every later update installs over.
 
 ## Features
 
@@ -67,13 +68,18 @@ and cyan `#22D3EE` accents.
   sort lines, remove duplicate lines, trim trailing spaces,
   upper/lowercase, statistics and file properties
 - Settings with backup and restore to a JSON file
+- **Huge File Mode**: files over 50 MB open in a streaming read-only
+  viewer with no size limit - chunk-cached random access, background
+  line indexing, streaming search (next/previous, wrap, cancel),
+  go to line, copy line/page, and a hex viewer with go to offset for
+  binary files. Only device storage limits the size
 
 ## Accuracy and safety
 
 - Encoding (UTF-8, UTF-16LE/BE, windows-1252 fallback), BOM, and
   LF/CRLF line endings are detected on open and preserved on save
-- Binary files are never edited as text; they open as a read-only
-  hex preview (first 256 KB)
+- Binary files are never edited as text; small ones open as a
+  read-only hex preview, huge ones as a streaming hex viewer
 - Files are accessed only through the Android Storage Access Framework:
   a folder you grant to File Station, or the system picker. JustEdit
   never requests all-files access
@@ -81,10 +87,18 @@ and cyan `#22D3EE` accents.
   on next launch, with no questions
 - Crash logs are stored locally and can be copied from the next launch
 
-## Limits in V0.1 (honest)
+## File sizes (honest)
 
-- Files up to 50 MB can be opened. Files over 10 MB use Large mode:
-  word wrap and autocomplete are disabled so editing stays responsive
+- **Any file opens - MB or GB, no size limit.** Full editing works
+  up to 50 MB (over 10 MB uses Large mode: word wrap and
+  autocomplete off). Larger files open in Huge File Mode, a
+  streaming read-only viewer: the file is never loaded into RAM,
+  only visible lines are rendered, and search streams chunk by
+  chunk. Editing huge files is not supported yet; viewing,
+  searching, go to line/offset, and copying are.
+- Huge mode detects UTF-8 and UTF-16LE/BE (BOM) text. Files in
+  other encodings display with replacement characters there; open
+  them in the editor (50 MB and under) for exact decoding
 - No folder workspace, project-wide search, Git, FTP/SFTP, or cloud
   storage yet; these are planned for later versions
 - Syntax grammars are original, lightweight TextMate grammars written

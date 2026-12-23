@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/J4K-iTeach/JustEdit/main/docs/justedit-logo.svg" width="120" alt="JustEdit Code Slash logo"></p>
 
-## JustEdit V0.2.0 — Just edit. Fast, accurate, full-featured.
+## JustEdit V0.3.0 — Just edit. Fast, accurate, full-featured.
 
 A lightweight code editor for Android with 26-language syntax
 highlighting, multiple tabs, a built-in File Station, regex search
@@ -12,32 +12,25 @@ offline. **Powered by J4K iTeach, Inc.**
 - **`JustEdit.apk`** — one universal APK, about 3 MB
 - Requires **Android 8.0 (API 26)** or higher
 - **Permanently signed full release**
-- Coming from V0.1.x? Uninstall the previous version once, then
-  install V0.2.0; every later update installs over
+- Installs over V0.2.0; coming from V0.1.x, uninstall the previous
+  version once first
 
 ### What's new
 
-Big interface and system update based on first phone testing:
+**Huge File Mode - open any file, MB or GB, no size limit:**
 
-- **Icon-only top bar** — File, Edit, and Tools are icons, with
-  original vector icons everywhere: menus, drawer, panels, File Station
-- **Tools menu at the upper right**, directly under the three-dots
-  button, with accurate checkmarks for Word wrap, Line numbers,
-  Read only, and Show whitespace
-- **One bottom navigation bar only** — undo, redo, symbol chips,
-  search, save; file status moved to the top subtitle
-- **File Station** — built-in file browser for your granted storage
-  folder: breadcrumb, in-folder search, pin, rename, delete,
-  new file and new folder; the system picker remains as fallback
-- **Full-screen panels** — Settings, About, Help & shortcuts,
-  Storage Manager, and Properties are full-screen containers,
-  not floating dialogs
-- **Storage Manager** — folder access, drafts, recent/pinned files,
-  cache, and settings backup/restore in one place
-- **Silent restore** — tabs and unsaved drafts come back exactly as
-  left, with no restore questions and no exit confirmation
-- **Normal text sizes**, a smaller app icon, and no dot on unsaved
-  tabs (violet bold instead)
+- Files over 50 MB now open in a streaming read-only viewer instead
+  of being refused. The file is never loaded into RAM: bounded chunk
+  cache, only visible lines rendered, background line indexing
+- Streaming search with next/previous, wrap-around, case toggle,
+  progress, and cancel - works even before indexing finishes
+- Go to line, long-press to copy a line, copy page, font size
+  controls, line-number gutter, fling scrolling, horizontal scroll
+  for long lines
+- Binary huge files open as a hex viewer (offset gutter, ASCII
+  column) with go to offset and raw-byte search
+- UTF-8 and UTF-16LE/BE (BOM) detected; CRLF handled
+- Full editing stays as before up to 50 MB (Large mode over 10 MB)
 
 ### Editor highlights
 
@@ -46,15 +39,16 @@ Big interface and system update based on first phone testing:
 - Search and replace with case-sensitive and regex options
 - Encoding, BOM, and LF/CRLF line endings detected on open and
   preserved on save — your file is never silently rewritten
-- Binary files open as a read-only hex preview, never edited as text
+- Binary files open read-only as hex, never edited as text
 - Tools: go to line, format JSON, sort/dedupe/trim lines, insert
   color and date/time, statistics, and more
 - Light, dark, and follow-system themes with identical layout
 
 ### Notes
 
-- Files up to 50 MB open; files over 10 MB use Large mode
-  (word wrap and autocomplete off) to stay responsive
+- Any file size opens: full editing up to 50 MB, Huge File Mode
+  streaming viewer above that. Only device storage limits size.
+  Huge mode is read-only; editing huge files is planned later
 - Permanently signed with the JustEdit release key; the keystore is
   kept private and is never committed to this repository
 - Source, issues, and documentation:

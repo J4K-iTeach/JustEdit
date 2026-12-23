@@ -69,7 +69,7 @@ import io.github.rosemoe.sora.widget.CodeEditor;
 import io.github.rosemoe.sora.widget.EditorSearcher;
 
 /**
- * JustEdit V0.1.1 - original QuickEdit-style code editor.
+ * JustEdit V0.3.0 - original QuickEdit-style code editor.
  * Identity: ink indigo + violet + cyan (not J4K green). Same layout and
  * same violet brand color in light and dark.
  */
@@ -648,7 +648,7 @@ public class MainActivity extends Activity {
         name.setTextColor(Color.WHITE);
         headerText.addView(name);
         TextView sub = new TextView(this);
-        sub.setText("V0.1.1  \u00B7  Powered by J4K iTeach, Inc.");
+        sub.setText("V0.3.0  \u00B7  Powered by J4K iTeach, Inc.");
         sub.setTextSize(12);
         sub.setTextColor(Color.rgb(0xC4, 0xB5, 0xFD));
         headerText.addView(sub);
@@ -1626,6 +1626,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Files over the full-editing cap open in Huge File Mode: a
+     *  streaming read-only viewer with no size limit (MB or GB). */
+    private void openHuge(Uri uri, String name, long size, boolean addToRecent) {
+        if (addToRecent) addRecent(uri.toString(), name);
+        closeDrawer();
+        Intent intent = new Intent(this, HugeFileActivity.class);
+        intent.putExtra(HugeFileActivity.EXTRA_URI, uri.toString());
+        intent.putExtra(HugeFileActivity.EXTRA_NAME, name);
+        intent.putExtra(HugeFileActivity.EXTRA_SIZE, size);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(intent);
+    }
+
     private void openUri(Uri uri, boolean addToRecent) {
         for (Document doc : docs) {
             if (uri.equals(doc.uri)) {
@@ -1633,16 +1646,14 @@ public class MainActivity extends Activity {
                 return;
             }
         }
-        if (docs.size() >= MAX_TABS) {
-            toast("Tab limit reached (" + MAX_TABS + "). Close a tab first.");
-            return;
-        }
         String name = FileIO.displayName(getContentResolver(), uri);
         long size = FileIO.displaySize(getContentResolver(), uri);
         if (size > FileIO.MAX_BYTES) {
-            showMessage("File too large",
-                    name + " is " + (size / (1024 * 1024)) + " MB. JustEdit V0.1 "
-                            + "opens files up to 50 MB so editing stays stable.");
+            openHuge(uri, name, size, addToRecent);
+            return;
+        }
+        if (docs.size() >= MAX_TABS) {
+            toast("Tab limit reached (" + MAX_TABS + "). Close a tab first.");
             return;
         }
         pendingOpens++;
@@ -1677,6 +1688,13 @@ public class MainActivity extends Activity {
                         updateStatus();
                     }
                     if (docs.isEmpty() && pendingOpens == 0) newUntitled();
+                });
+            } catch (FileIO.TooLargeException e) {
+                // Size was unknown up front; stream it in Huge mode.
+                runOnUiThread(() -> {
+                    hideProgress();
+                    pendingOpens--;
+                    openHuge(uri, name, -1, addToRecent);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -1855,6 +1873,12 @@ public class MainActivity extends Activity {
                         rebuildTabs();
                         updateStatus();
                         toast("Reloaded " + doc.name);
+                    });
+                } catch (FileIO.TooLargeException e) {
+                    runOnUiThread(() -> {
+                        hideProgress();
+                        toast("File grew past 50 MB; opening Huge mode");
+                        openHuge(uri, doc.name, -1, false);
                     });
                 } catch (Exception e) {
                     runOnUiThread(() -> {
@@ -2546,7 +2570,11 @@ public class MainActivity extends Activity {
         if (bytes < 1024 * 1024) {
             return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
         }
-        return String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024));
+        if (bytes < 1024L * 1024 * 1024) {
+            return String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024));
+        }
+        return String.format(Locale.US, "%.2f GB",
+                bytes / (1024.0 * 1024 * 1024));
     }
 
     private void showSettings() {
@@ -2746,9 +2774,17 @@ public class MainActivity extends Activity {
             panelInfoRow(accuracy, R.drawable.ic_eye, "Binary stays binary",
                     "Binary files open as a read-only hex preview, never "
                             + "as editable text that could corrupt them.");
-            panelInfoRow(accuracy, R.drawable.ic_chart, "Large files",
-                    "Over 10 MB uses Large mode (word wrap and "
-                            + "autocomplete off). Files up to 50 MB open.");
+            panelInfoRow(accuracy, R.drawable.ic_chart, "Any size file",
+                    "Full editing up to 50 MB (over 10 MB uses Large "
+                            + "mode: word wrap and autocomplete off). "
+                            + "Larger files - MB or GB, no size limit - "
+                            + "open in Huge File Mode, a streaming "
+                            + "read-only viewer with search, go to line, "
+                            + "and copy. Only device storage limits size. "
+                            + "Huge mode reads UTF-8 / UTF-16 (BOM) text; "
+                            + "other encodings show replacement "
+                            + "characters. Binary files open as a hex "
+                            + "viewer with go to offset.");
         });
     }
 
@@ -2772,7 +2808,7 @@ public class MainActivity extends Activity {
             name.setPadding(0, dp(10), 0, 0);
             hero.addView(name);
             TextView version = new TextView(this);
-            version.setText("V0.1.1  \\u00B7  Powered by J4K iTeach, Inc.");
+            version.setText("V0.3.0  \\u00B7  Powered by J4K iTeach, Inc.");
             version.setTextSize(13);
             version.setTextColor(theme.muted);
             hero.addView(version);
@@ -3585,7 +3621,7 @@ public class MainActivity extends Activity {
 
             panelSection("App");
             LinearLayout app = panelCard();
-            panelActionRow(app, R.drawable.ic_info, "JustEdit V0.1.1",
+            panelActionRow(app, R.drawable.ic_info, "JustEdit V0.3.0",
                     "Package com.j4k.justedit", null, null);
             panelActionRow(app, R.drawable.ic_storage, "Open File Station",
                     null, null, v -> showFileStation());
