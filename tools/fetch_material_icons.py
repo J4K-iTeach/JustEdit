@@ -27,6 +27,12 @@ BASE = ("https://fonts.gstatic.com/s/i/short-term/release/"
 # JustEdit drawable -> Material Symbols name (fallbacks tried in order).
 ICONS = {
     "ic_back": ["arrow_back"],
+    "ic_block": ["block"],
+    "ic_dark": ["dark_mode"],
+    "ic_devtools": ["build", "construction"],
+    "ic_filter": ["filter_alt"],
+    "ic_globe": ["language", "public"],
+    "ic_terminal": ["terminal"],
     "ic_backup": ["cloud_upload", "backup"],
     "ic_cache": ["cached", "memory"],
     "ic_calendar": ["calendar_month"],

@@ -6,13 +6,13 @@
 
 ### Just edit. Fast, accurate, full-featured code editing for Android.
 
-[![Version](https://img.shields.io/badge/version-V0.3.3-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![Version](https://img.shields.io/badge/version-V0.3.4-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-14102E)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![APK size](https://img.shields.io/badge/APK-~3%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![License](https://img.shields.io/badge/license-MIT-7C3AED)](LICENSE)
 [![Offline](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20trackers%20%C2%B7%20offline-14102E)](PRIVACY.md)
 
-**[⬇ Download JustEdit V0.3.3](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
+**[⬇ Download JustEdit V0.3.4](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
 
 </div>
 
@@ -32,7 +32,7 @@ and cyan `#22D3EE` accents.
 
 | | |
 |---|---|
-| **Version** | V0.3.3 |
+| **Version** | V0.3.4 |
 | **Package** | `com.j4k.justedit` |
 | **Requires** | Android 8.0 (API 26) or higher |
 | **APK** | One universal APK, about 3 MB |
@@ -45,7 +45,7 @@ and cyan `#22D3EE` accents.
 3. Install it on your phone. Updates install over previous
    permanently signed versions.
 
-> V0.3.3 is a **permanently signed full release** and installs over
+> V0.3.4 is a **permanently signed full release** and installs over
 > V0.2.0 and later. Coming from V0.1.x, uninstall the previous
 > version once first; every later update installs over.
 
@@ -59,10 +59,19 @@ and cyan `#22D3EE` accents.
   Smali) plus manual syntax selection and shebang detection
 - Light, dark, and follow-system themes with identical layout
 - Search and replace with case-sensitive and regex options
-- **HTML Run**: open a `.html` file (or pick HTML syntax) and a
-  violet Run button appears in the bottom bar; tap it for a
-  full-screen live preview of your current code, unsaved changes
-  included, JavaScript on. Hidden for every other language
+- **HTML Run + DevTools**: open a `.html` file (or pick HTML
+  syntax) and a violet Run button appears in the bottom bar; tap it
+  for a full-screen live preview of your current code, unsaved
+  changes included, JavaScript on. Hidden for every other
+  language. The preview has a draggable floating wrench button
+  opening a DevTools panel - Console (live log/warning/error
+  capture, filters, copy, `>` JavaScript prompt), Elements (DOM
+  snapshot), Network (requests with status/timing), Resources,
+  and Info - plus a preview dark-mode toggle and loading bar
+- **Smooth normal animations**: press-and-spring feedback on
+  buttons, chips, menu rows and tabs; sliding drawer; fade-slide
+  panels, search and preview; springing Run button and DevTools
+  sheet. Short motions only, so it stays fast - never LITE-feeling
 - Icon-only top bar, one bottom navigation bar (undo, redo, symbol
   chips, Run for HTML, search, save), anchored upper-right tools menu with accurate
   view-toggle checkmarks, physical-keyboard shortcuts (Ctrl+S/O/N/F/Z/Y/R)

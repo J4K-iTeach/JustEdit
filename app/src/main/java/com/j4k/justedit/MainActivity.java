@@ -22,6 +22,10 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -37,7 +41,11 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -103,9 +111,34 @@ public class MainActivity extends Activity {
     private LinearLayout searchBar;
     private LinearLayout bottomBar;
     private ImageButton runButton; // HTML only, hidden for other languages
-    private LinearLayout previewOverlay;
+    private FrameLayout previewOverlay;
     private TextView previewTitle;
+    private TextView previewSubtitle;
     private WebView previewWeb;
+    private ProgressBar previewProgress;
+    private ImageButton previewDarkButton;
+    private boolean previewDark;
+    private long previewLoadStart;
+    // HTML DevTools (Console / Elements / Network / Resources / Info)
+    private LinearLayout devToolsSheet;
+    private LinearLayout devContent;
+    private LinearLayout devConsoleBar;
+    private LinearLayout devInputBar;
+    private ScrollView devScroll;
+    private EditText devInput;
+    private FrameLayout devFabWrap;
+    private ImageButton devFab;
+    private TextView devBadge;
+    private final List<TextView> devTabViews = new ArrayList<>();
+    private final List<TextView> devFilterViews = new ArrayList<>();
+    private String devTab = "Console";
+    private String devFilter = "All";
+    private final List<String[]> devConsole = new ArrayList<>();
+    private final List<String[]> devNetwork = new ArrayList<>();
+    private final List<String[]> devResources = new ArrayList<>();
+    private String devElements = "";
+    private String devInfo = "";
+    private int devErrorCount;
     private TextView titleView;
     private TextView subtitleView;
     private EditText findInput;
@@ -145,6 +178,7 @@ public class MainActivity extends Activity {
     private final List<ImageView> themedIcons = new ArrayList<>();
 
     private Document pendingSaveAs;
+    private String pendingSaveAsName; // exact name typed in Save As dialog
     private int pendingOpens;
     private Uri pendingSaveAsKeepUri;
     private Document pendingCloseAfterSave;
@@ -223,7 +257,10 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (previewOverlay != null
                 && previewOverlay.getVisibility() == View.VISIBLE) {
-            if (previewWeb != null && previewWeb.canGoBack()) {
+            if (devToolsSheet != null
+                    && devToolsSheet.getVisibility() == View.VISIBLE) {
+                setDevToolsOpen(false);
+            } else if (previewWeb != null && previewWeb.canGoBack()) {
                 previewWeb.goBack();
             } else {
                 closeHtmlPreview();
@@ -378,8 +415,53 @@ public class MainActivity extends Activity {
         button.setPadding(dp(8), 0, dp(8), 0);
         button.setTag("text");
         button.setOnClickListener(listener);
+        pressable(button, 0.94f);
         themedText.add(button);
         return button;
+    }
+
+
+    // ------------------------------------------------------------------
+    // Animations: normal, smooth motion on every tap and surface -
+    // press scale with a soft spring back, drawer/panel/preview slides,
+    // menu fade. Short (140-260ms) so it never feels laggy.
+    // ------------------------------------------------------------------
+
+    private void pressable(View view) {
+        pressable(view, 0.90f);
+    }
+
+    private void pressable(View view, float pressedScale) {
+        view.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.animate().scaleX(pressedScale).scaleY(pressedScale)
+                            .setDuration(90)
+                            .setInterpolator(new DecelerateInterpolator())
+                            .start();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(220)
+                            .setInterpolator(new OvershootInterpolator(2.2f))
+                            .start();
+                    break;
+                default:
+                    break;
+            }
+            return false; // click / long-press still work normally
+        });
+    }
+
+    private void fadeSlideIn(View view, float fromYDp, long durationMs) {
+        view.animate().cancel();
+        view.setAlpha(0f);
+        view.setTranslationY(dp(fromYDp));
+        view.animate().alpha(1f).translationY(0f)
+                .setDuration(durationMs)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
     }
 
     private int iconColor(String role) {
@@ -425,6 +507,7 @@ public class MainActivity extends Activity {
             toast(label);
             return true;
         });
+        pressable(button);
         if (themed) themedIcons.add(button);
         return button;
     }
@@ -556,6 +639,7 @@ public class MainActivity extends Activity {
             chip.setLayoutParams(chipParams);
             chip.setOnClickListener(v ->
                     insertAtCursor("Tab".equals(symbol) ? "\t" : symbol));
+            pressable(chip, 0.92f);
             themedText.add(chip);
             chips.addView(chip);
         }
@@ -1026,14 +1110,30 @@ public class MainActivity extends Activity {
     private void openDrawer() {
         rebuildDrawer();
         maybeCheckForUpdates();
+        drawerScrim.animate().cancel();
+        drawerScrim.setAlpha(0f);
         drawerScrim.setVisibility(View.VISIBLE);
+        drawerScrim.animate().alpha(1f).setDuration(220).start();
+        drawer.animate().cancel();
         drawer.setVisibility(View.VISIBLE);
+        drawer.setTranslationX(-drawer.getLayoutParams().width);
+        drawer.animate().translationX(0f).setDuration(260)
+                .setInterpolator(new DecelerateInterpolator()).start();
         drawer.bringToFront();
     }
 
     private void closeDrawer() {
-        drawerScrim.setVisibility(View.GONE);
-        drawer.setVisibility(View.GONE);
+        if (drawer.getVisibility() != View.VISIBLE) return;
+        drawerScrim.animate().alpha(0f).setDuration(200)
+                .withEndAction(() -> drawerScrim.setVisibility(View.GONE))
+                .start();
+        drawer.animate().translationX(-drawer.getLayoutParams().width)
+                .setDuration(220)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    drawer.setVisibility(View.GONE);
+                    drawer.setTranslationX(0f);
+                }).start();
     }
 
     private void applyChromeTheme() {
@@ -1209,6 +1309,11 @@ public class MainActivity extends Activity {
             other.editor.setVisibility(other == doc ? View.VISIBLE : View.GONE);
         }
         titleView.setText(doc == null ? "JustEdit" : doc.name);
+        if (doc != null) {
+            doc.editor.animate().cancel();
+            doc.editor.setAlpha(0.55f);
+            doc.editor.animate().alpha(1f).setDuration(160).start();
+        }
         rebuildTabs();
         updateStatus();
     }
@@ -1319,7 +1424,19 @@ public class MainActivity extends Activity {
             return;
         }
         if (runButton != null) {
-            runButton.setVisibility(isHtml(active) ? View.VISIBLE : View.GONE);
+            boolean show = isHtml(active);
+            boolean wasVisible = runButton.getVisibility() == View.VISIBLE;
+            runButton.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show && !wasVisible) {
+                runButton.animate().cancel();
+                runButton.setScaleX(0.5f);
+                runButton.setScaleY(0.5f);
+                runButton.setAlpha(0f);
+                runButton.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(280)
+                        .setInterpolator(new OvershootInterpolator(2.4f))
+                        .start();
+            }
         }
         titleView.setText(active.name);
         int line = 1;
@@ -1539,6 +1656,7 @@ public class MainActivity extends Activity {
                 popup.dismiss();
                 if (entry.action != null) entry.action.run();
             });
+            pressable(row, 0.98f);
             list.addView(row);
         }
 
@@ -1559,6 +1677,7 @@ public class MainActivity extends Activity {
         popup.setOutsideTouchable(true);
         popup.setBackgroundDrawable(roundedBg(theme.surface, 14));
         popup.setElevation(dp(8));
+        popup.setAnimationStyle(android.R.style.Animation_Dialog);
 
         int[] location = new int[2];
         anchor.getLocationOnScreen(location);
@@ -1759,6 +1878,7 @@ public class MainActivity extends Activity {
                 }
                 pendingSaveAs = null;
                 pendingSaveAsKeepUri = null;
+                pendingSaveAsName = null;
             }
             return;
         }
@@ -1781,23 +1901,29 @@ public class MainActivity extends Activity {
             takePersistable(uri);
             if (pendingSaveAs != null) {
                 Document doc = pendingSaveAs;
+                String intended = pendingSaveAsName;
                 pendingSaveAs = null;
                 pendingSaveAsKeepUri = null;
-                doc.uri = uri;
-                doc.name = FileIO.displayName(getContentResolver(), uri);
-                doc.languageId = Languages.detect(doc.name,
-                        firstLineOf(doc)).id;
-                applyLanguage(doc);
-                addRecent(uri.toString(), doc.name);
-                saveDocument(doc, () -> {
-                    if (pendingCloseAfterSave == doc) {
-                        pendingCloseAfterSave = null;
-                        closeDocument(doc);
-                    }
-                });
-                rebuildTabs();
-                updateStatus();
-                saveSession();
+                pendingSaveAsName = null;
+                String created = FileIO.displayName(getContentResolver(), uri);
+                if (intended != null && created.startsWith(intended + ".")) {
+                    // Safety net: a provider still appended an extension
+                    // (game.html.txt). Rename back to the exact typed
+                    // name before saving, off the UI thread.
+                    new Thread(() -> {
+                        Uri finalUri = uri;
+                        try {
+                            Uri renamed = DocumentsContract.renameDocument(
+                                    getContentResolver(), uri, intended);
+                            if (renamed != null) finalUri = renamed;
+                        } catch (Throwable ignored) {
+                        }
+                        Uri target = finalUri;
+                        runOnUiThread(() -> finishSaveAs(doc, target));
+                    }, "justedit-saveas-rename").start();
+                } else {
+                    finishSaveAs(doc, uri);
+                }
             }
         } else if (requestCode == REQ_TREE && data.getData() != null) {
             Uri treeUri = data.getData();
@@ -1978,17 +2104,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (doc.uri == null) {
-            pendingSaveAs = doc;
-            pendingSaveAsKeepUri = null;
-            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType(FileIO.mimeForName(doc.name));
-            intent.putExtra(Intent.EXTRA_TITLE, doc.name);
-            try {
-                startActivityForResult(intent, REQ_SAVE_AS);
-            } catch (Exception e) {
-                toast("No file picker available: " + e.getMessage());
-            }
+            promptSaveAs(doc, null, doc.name);
             return;
         }
         String text = doc.editor.getText().toString();
@@ -2039,22 +2155,89 @@ public class MainActivity extends Activity {
             toast("Hex preview cannot be saved");
             return;
         }
-        Uri keep = doc.uri;
-        doc.uri = null;
+        promptSaveAs(doc, doc.uri, doc.name);
+    }
+
+    /**
+     * Ask for the exact file name (with extension) BEFORE the system
+     * picker. Root cause of "game.html.txt": the picker was launched
+     * with MIME text/plain (from untitled.txt), so when the user edited
+     * the title to game.html in the system UI, the storage provider
+     * appended its own .txt to match the MIME type. Asking here and
+     * launching the picker with type */* keeps the typed name exact -
+     * game.html stays game.html, main.py stays main.py.
+     */
+    private void promptSaveAs(Document doc, Uri keepUri, String initial) {
+        EditText input = new EditText(this);
+        input.setText(initial);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint("game.html");
+        input.setSelection(0, input.getText().length());
+        int pad = dp(20);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(pad, dp(8), pad, 0);
+        wrap.addView(input);
+        new AlertDialog.Builder(this)
+                .setTitle("Save as")
+                .setMessage("Type the full file name with its extension, "
+                        + "for example game.html or main.py. The name is "
+                        + "kept exactly - no extra .txt is added.")
+                .setView(wrap)
+                .setPositiveButton("Choose location", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty() || name.contains("/")
+                            || name.contains("\\")) {
+                        toast("Enter a valid file name, for example game.html");
+                        promptSaveAs(doc, keepUri, name);
+                        return;
+                    }
+                    launchSaveAsPicker(doc, keepUri, name);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        input.requestFocus();
+    }
+
+    private void launchSaveAsPicker(Document doc, Uri keepUri, String name) {
         pendingSaveAs = doc;
-        pendingSaveAsKeepUri = keep;
+        pendingSaveAsKeepUri = keepUri;
+        pendingSaveAsName = name;
+        doc.uri = null;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(FileIO.mimeForName(doc.name));
-        intent.putExtra(Intent.EXTRA_TITLE, doc.name);
+        // */* on purpose: a concrete MIME type makes some storage
+        // providers append that type's extension to the title
+        // (text/plain turned game.html into game.html.txt).
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_TITLE, name);
         try {
             startActivityForResult(intent, REQ_SAVE_AS);
         } catch (Exception e) {
-            doc.uri = keep;
+            doc.uri = keepUri;
             pendingSaveAs = null;
             pendingSaveAsKeepUri = null;
+            pendingSaveAsName = null;
             toast("No file picker available: " + e.getMessage());
         }
+    }
+
+    private void finishSaveAs(Document doc, Uri uri) {
+        doc.uri = uri;
+        doc.name = FileIO.displayName(getContentResolver(), uri);
+        doc.languageId = Languages.detect(doc.name, firstLineOf(doc)).id;
+        applyLanguage(doc);
+        addRecent(uri.toString(), doc.name);
+        saveDocument(doc, () -> {
+            if (pendingCloseAfterSave == doc) {
+                pendingCloseAfterSave = null;
+                closeDocument(doc);
+            }
+        });
+        rebuildTabs();
+        updateStatus();
+        saveSession();
     }
 
     private void reloadDocument(Document doc) {
@@ -2315,6 +2498,7 @@ public class MainActivity extends Activity {
 
     private void showSearch() {
         searchBar.setVisibility(View.VISIBLE);
+        fadeSlideIn(searchBar, -14, 200);
         findInput.requestFocus();
         if (active != null && hasSelection(active)) {
             String selected = selectedText(active);
@@ -2327,7 +2511,14 @@ public class MainActivity extends Activity {
     }
 
     private void hideSearch() {
-        searchBar.setVisibility(View.GONE);
+        searchBar.animate().cancel();
+        searchBar.animate().alpha(0f).translationY(dp(-10))
+                .setDuration(150)
+                .withEndAction(() -> {
+                    searchBar.setVisibility(View.GONE);
+                    searchBar.setAlpha(1f);
+                    searchBar.setTranslationY(0f);
+                }).start();
         if (active != null) {
             try {
                 active.editor.getSearcher().stopSearch();
@@ -2595,11 +2786,141 @@ public class MainActivity extends Activity {
                 && "html".equals(doc.languageId);
     }
 
+    // DevTools hook injected into the previewed page (after <head>, so
+    // the doctype stays first): forwards console.*, JS errors, fetch and
+    // XHR activity to the DevTools panel through a local bridge. The
+    // bridge only receives log/network metadata for display in the app;
+    // nothing is sent anywhere and it cannot read device files.
+    private static final String DEV_HOOK_JS =
+            "(function(){if(window.__justeditHook)return;"
+            + "window.__justeditHook=true;var B=window.JustEditDevTools;"
+            + "function send(l,a){try{var p=[];for(var i=0;i<a.length;i++){"
+            + "var v=a[i];try{p.push(typeof v==='object'&&v!==null"
+            + "?JSON.stringify(v):String(v))}catch(e){p.push(String(v))}}"
+            + "B.log(l,p.join(' '))}catch(e){}}"
+            + "['log','info','warn','error','debug'].forEach(function(l){"
+            + "var o=console[l]?console[l].bind(console):function(){};"
+            + "console[l]=function(){send(l==='warn'?'warning':l,arguments);"
+            + "o.apply(null,arguments)}});"
+            + "window.addEventListener('error',function(e){"
+            + "send('error',[(e.message||'Script error')"
+            + "+(e.filename?' ('+e.filename+':'+e.lineno+')':'')])});"
+            + "window.addEventListener('unhandledrejection',function(e){"
+            + "send('error',['Unhandled promise rejection: '"
+            + "+(e.reason&&e.reason.message?e.reason.message:e.reason)])});"
+            + "if(window.fetch){var of=window.fetch;"
+            + "window.fetch=function(input,init){"
+            + "var url=typeof input==='string'?input:(input&&input.url)||'';"
+            + "var method=(init&&init.method)||(input&&input.method)||'GET';"
+            + "var t=Date.now();return of.apply(this,arguments)"
+            + ".then(function(r){try{B.network(method,url,String(r.status),"
+            + "(Date.now()-t)+' ms')}catch(e){}return r})"
+            + ".catch(function(err){try{B.network(method,url,'error',"
+            + "(Date.now()-t)+' ms')}catch(e){}throw err})}}"
+            + "var XO=XMLHttpRequest.prototype.open,"
+            + "XS=XMLHttpRequest.prototype.send;"
+            + "XMLHttpRequest.prototype.open=function(m,u){"
+            + "this.__jeMethod=m;this.__jeUrl=u;"
+            + "return XO.apply(this,arguments)};"
+            + "XMLHttpRequest.prototype.send=function(){var x=this,"
+            + "t=Date.now();x.addEventListener('loadend',function(){"
+            + "try{B.network(x.__jeMethod||'GET',x.__jeUrl||'',"
+            + "String(x.status||'error'),(Date.now()-t)+' ms')}catch(e){}});"
+            + "return XS.apply(this,arguments)};"
+            + "})();";
+
+    private static final String DEV_SNAPSHOT_JS =
+            "(function(){var B=window.JustEditDevTools;if(!B)return;"
+            + "try{var lines=[],count=0;"
+            + "function walk(el,d){if(!el||count>=300||d>7)return;count++;"
+            + "var s='';for(var i=0;i<d;i++)s+='  ';"
+            + "s+='<'+el.tagName.toLowerCase();"
+            + "if(el.id)s+='#'+el.id;"
+            + "if(el.className&&typeof el.className==='string'"
+            + "&&el.className.trim())"
+            + "s+='.'+el.className.trim().split(/\\s+/).join('.');"
+            + "s+='>';if(el.children.length===0){"
+            + "var t=(el.textContent||'').trim();"
+            + "if(t)s+=' '+t.substring(0,60)}"
+            + "lines.push(s);"
+            + "for(var j=0;j<el.children.length;j++)"
+            + "walk(el.children[j],d+1)}"
+            + "walk(document.documentElement,0);"
+            + "if(count>=300)lines.push('... (truncated at 300 elements)');"
+            + "B.elements(lines.join('\\n'))}"
+            + "catch(e){B.elements('Elements snapshot failed: '+e)}"
+            + "try{var info=[];"
+            + "info.push('Title: '+(document.title||'(none)'));"
+            + "info.push('URL: '+location.href);"
+            + "info.push('Ready state: '+document.readyState);"
+            + "info.push('Viewport: '+window.innerWidth+' x '"
+            + "+window.innerHeight+' (devicePixelRatio '"
+            + "+window.devicePixelRatio+')');"
+            + "info.push('Elements: '"
+            + "+document.getElementsByTagName('*').length);"
+            + "info.push('Scripts: '+document.scripts.length"
+            + "+'   Stylesheets: '+document.styleSheets.length"
+            + "+'   Images: '+document.images.length"
+            + "+'   Links: '+document.links.length);"
+            + "try{info.push('localStorage keys: '+localStorage.length)}"
+            + "catch(e){}"
+            + "info.push('User agent: '+navigator.userAgent);"
+            + "B.info(info.join('\\n'))}"
+            + "catch(e){B.info('Info failed: '+e)}"
+            + "try{var res=performance.getEntriesByType('resource');"
+            + "for(var k=0;k<res.length;k++){var r=res[k];"
+            + "B.resource(r.name,r.initiatorType||'resource',"
+            + "Math.round(r.duration)+' ms'"
+            + "+(r.transferSize?' \\u00B7 '+r.transferSize+' B':''))}}"
+            + "catch(e){}"
+            + "})();";
+
+    /** Local bridge: page -> DevTools panel display only. */
+    public final class DevBridge {
+        @JavascriptInterface
+        public void log(String level, String message) {
+            runOnUiThread(() -> addConsole(level, message));
+        }
+
+        @JavascriptInterface
+        public void network(String method, String url, String status,
+                            String detail) {
+            runOnUiThread(() -> recordNetwork(method, url, status, detail));
+        }
+
+        @JavascriptInterface
+        public void resource(String name, String type, String detail) {
+            runOnUiThread(() -> addResource(name, type, detail));
+        }
+
+        @JavascriptInterface
+        public void elements(String text) {
+            runOnUiThread(() -> {
+                devElements = text == null ? "" : text;
+                if (devToolsSheet != null
+                        && devToolsSheet.getVisibility() == View.VISIBLE
+                        && "Elements".equals(devTab)) renderDevTools();
+            });
+        }
+
+        @JavascriptInterface
+        public void info(String text) {
+            runOnUiThread(() -> {
+                devInfo = text == null ? "" : text;
+                if (devToolsSheet != null
+                        && devToolsSheet.getVisibility() == View.VISIBLE
+                        && "Info".equals(devTab)) renderDevTools();
+            });
+        }
+    }
+
     private void buildHtmlPreview() {
-        previewOverlay = new LinearLayout(this);
-        previewOverlay.setOrientation(LinearLayout.VERTICAL);
+        previewOverlay = new FrameLayout(this);
         previewOverlay.setVisibility(View.GONE);
         previewOverlay.setBackgroundColor(theme.bg);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -2610,19 +2931,37 @@ public class MainActivity extends Activity {
         themedSurfaces.add(header);
         header.addView(iconButton(R.drawable.ic_back, "Back to editor",
                 "text", v -> closeHtmlPreview()));
-        previewTitle = label("", 18, "text");
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setGravity(Gravity.CENTER_VERTICAL);
+        titles.setPadding(dp(2), 0, dp(8), 0);
+        previewTitle = label("Preview", 17, "text");
         previewTitle.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
         previewTitle.setSingleLine(true);
-        previewTitle.setEllipsize(TextUtils.TruncateAt.END);
-        previewTitle.setGravity(Gravity.CENTER_VERTICAL);
-        previewTitle.setPadding(dp(2), 0, dp(8), 0);
-        header.addView(previewTitle, new LinearLayout.LayoutParams(
+        previewSubtitle = label("", 12, "muted");
+        previewSubtitle.setSingleLine(true);
+        previewSubtitle.setEllipsize(TextUtils.TruncateAt.START);
+        titles.addView(previewTitle);
+        titles.addView(previewSubtitle);
+        header.addView(titles, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        previewDarkButton = iconButton(R.drawable.ic_dark,
+                "Preview dark mode", "text", v -> togglePreviewDark());
+        header.addView(previewDarkButton);
+        header.addView(iconButton(R.drawable.ic_globe,
+                "Open in browser", "text", v -> openPreviewExternal()));
         header.addView(iconButton(R.drawable.ic_refresh, "Run again",
                 "accent", v -> loadHtmlPreview()));
-        previewOverlay.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        column.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
+
+        previewProgress = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        previewProgress.setMax(100);
+        previewProgress.setVisibility(View.GONE);
+        column.addView(previewProgress, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
 
         previewWeb = new WebView(this);
         previewWeb.setBackgroundColor(theme.bg);
@@ -2638,6 +2977,16 @@ public class MainActivity extends Activity {
         // itself references (CDN CSS/JS/images) load normally.
         web.setAllowFileAccess(false);
         web.setAllowContentAccess(false);
+        previewWeb.addJavascriptInterface(new DevBridge(),
+                "JustEditDevTools");
+        previewWeb.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int progress) {
+                previewProgress.setProgress(progress);
+                previewProgress.setVisibility(
+                        progress >= 100 ? View.GONE : View.VISIBLE);
+            }
+        });
         previewWeb.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view,
@@ -2656,21 +3005,765 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(
+                    WebView view, WebResourceRequest request) {
+                String scheme = request.getUrl().getScheme();
+                if ("http".equals(scheme) || "https".equals(scheme)) {
+                    String method = request.getMethod();
+                    String url = request.getUrl().toString();
+                    runOnUiThread(() ->
+                            recordNetwork(method, url, "", "resource"));
+                }
+                return null; // let the WebView load it normally
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url,
+                                      android.graphics.Bitmap favicon) {
+                previewLoadStart = System.currentTimeMillis();
+                String scheme = Uri.parse(url).getScheme();
+                if ("http".equals(scheme) || "https".equals(scheme)) {
+                    previewSubtitle.setText(url);
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                previewProgress.setVisibility(View.GONE);
+                if (previewLoadStart > 0 && !"about:blank".equals(url)) {
+                    long ms = System.currentTimeMillis() - previewLoadStart;
+                    addConsole("info", "Loaded in " + ms + " ms");
+                    previewLoadStart = 0;
+                }
+                if (previewDark) applyPreviewDark();
+                requestDevSnapshot();
+            }
+
+            @Override
+            public void onReceivedError(WebView view,
+                    WebResourceRequest request, WebResourceError error) {
+                String url = request.getUrl().toString();
+                addConsole("error", "Failed to load " + url + " - "
+                        + error.getDescription());
+                recordNetwork(request.getMethod(), url, "error", "failed");
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view,
+                    WebResourceRequest request,
+                    WebResourceResponse response) {
+                String url = request.getUrl().toString();
+                addConsole("warning", "HTTP " + response.getStatusCode()
+                        + " " + url);
+                recordNetwork(request.getMethod(), url,
+                        String.valueOf(response.getStatusCode()), "http");
+            }
         });
-        previewOverlay.addView(previewWeb, new LinearLayout.LayoutParams(
+        column.addView(previewWeb, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        previewOverlay.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        buildDevToolsSheet();
+        int sheetHeight = (int) (getResources().getDisplayMetrics()
+                .heightPixels * 0.46f);
+        FrameLayout.LayoutParams sheetParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight);
+        sheetParams.gravity = Gravity.BOTTOM;
+        previewOverlay.addView(devToolsSheet, sheetParams);
+
+        buildDevFab();
+        FrameLayout.LayoutParams fabParams = new FrameLayout.LayoutParams(
+                dp(64), dp(64));
+        fabParams.gravity = Gravity.BOTTOM | Gravity.END;
+        fabParams.setMargins(0, 0, dp(14), dp(18));
+        previewOverlay.addView(devFabWrap, fabParams);
+
         root.addView(previewOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    /** Floating wrench button (bottom right, draggable) + error badge. */
+    private void buildDevFab() {
+        devFabWrap = new FrameLayout(this);
+        devFab = new ImageButton(this);
+        devFab.setImageResource(R.drawable.ic_devtools);
+        devFab.setColorFilter(Color.WHITE);
+        devFab.setBackground(roundedBg(theme.accent, 17));
+        devFab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        devFab.setPadding(dp(14), dp(14), dp(14), dp(14));
+        devFab.setContentDescription("Developer tools");
+        devFab.setElevation(dp(8));
+        FrameLayout.LayoutParams fabInner = new FrameLayout.LayoutParams(
+                dp(54), dp(54), Gravity.CENTER);
+        devFabWrap.addView(devFab, fabInner);
+
+        devBadge = new TextView(this);
+        devBadge.setTextSize(11);
+        devBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        devBadge.setTextColor(Color.WHITE);
+        devBadge.setGravity(Gravity.CENTER);
+        devBadge.setBackground(roundedBg(Color.rgb(0xDC, 0x26, 0x26), 10));
+        devBadge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(20),
+                Gravity.TOP | Gravity.END);
+        badgeParams.setMargins(0, dp(2), dp(2), 0);
+        devFabWrap.addView(devBadge, badgeParams);
+
+        float[] down = new float[4];
+        boolean[] moved = new boolean[1];
+        devFab.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down[0] = event.getRawX();
+                    down[1] = event.getRawY();
+                    down[2] = devFabWrap.getTranslationX();
+                    down[3] = devFabWrap.getTranslationY();
+                    moved[0] = false;
+                    v.animate().scaleX(0.90f).scaleY(0.90f)
+                            .setDuration(90).start();
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = event.getRawX() - down[0];
+                    float dy = event.getRawY() - down[1];
+                    if (Math.abs(dx) > dp(8) || Math.abs(dy) > dp(8)) {
+                        moved[0] = true;
+                    }
+                    if (moved[0]) {
+                        int screenW = getResources().getDisplayMetrics()
+                                .widthPixels;
+                        int screenH = getResources().getDisplayMetrics()
+                                .heightPixels;
+                        devFabWrap.setTranslationX(Math.max(
+                                -(screenW - dp(90)),
+                                Math.min(0, down[2] + dx)));
+                        devFabWrap.setTranslationY(Math.max(
+                                -(screenH - dp(180)),
+                                Math.min(0, down[3] + dy)));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                            .setInterpolator(new OvershootInterpolator(2.2f))
+                            .start();
+                    if (!moved[0]
+                            && event.getActionMasked()
+                                    == MotionEvent.ACTION_UP) {
+                        setDevToolsOpen(devToolsSheet.getVisibility()
+                                != View.VISIBLE);
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        devFab.setOnLongClickListener(v -> {
+            toast("Developer tools: Console, Elements, Network, "
+                    + "Resources, Info. Drag to move.");
+            return true;
+        });
+    }
+
+    private void buildDevToolsSheet() {
+        devToolsSheet = new LinearLayout(this);
+        devToolsSheet.setOrientation(LinearLayout.VERTICAL);
+        devToolsSheet.setVisibility(View.GONE);
+        devToolsSheet.setElevation(dp(14));
+        styleDevSheetBackground();
+
+        LinearLayout tabsRow = new LinearLayout(this);
+        tabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabsRow.setGravity(Gravity.CENTER_VERTICAL);
+        tabsRow.setPadding(dp(6), dp(6), dp(2), dp(2));
+        HorizontalScrollView tabScroll = new HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setGravity(Gravity.CENTER_VERTICAL);
+        String[] names = {"Console", "Elements", "Network", "Resources",
+                "Info"};
+        for (String name : names) {
+            TextView tab = new TextView(this);
+            tab.setText(name);
+            tab.setTextSize(14);
+            tab.setPadding(dp(14), dp(8), dp(14), dp(8));
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            tp.setMargins(dp(2), 0, dp(2), 0);
+            tab.setLayoutParams(tp);
+            tab.setOnClickListener(v -> selectDevTab(name));
+            pressable(tab, 0.94f);
+            devTabViews.add(tab);
+            tabs.addView(tab);
+        }
+        tabScroll.addView(tabs);
+        tabsRow.addView(tabScroll, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tabsRow.addView(iconButton(R.drawable.ic_close,
+                "Close developer tools", "muted",
+                v -> setDevToolsOpen(false)));
+        devToolsSheet.addView(tabsRow);
+
+        devConsoleBar = new LinearLayout(this);
+        devConsoleBar.setOrientation(LinearLayout.HORIZONTAL);
+        devConsoleBar.setGravity(Gravity.CENTER_VERTICAL);
+        devConsoleBar.setPadding(dp(4), 0, dp(4), 0);
+        devConsoleBar.addView(iconButton(R.drawable.ic_block,
+                "Clear console", "muted", v -> {
+                    devConsole.clear();
+                    devErrorCount = 0;
+                    updateDevBadge();
+                    renderDevTools();
+                }));
+        devConsoleBar.addView(iconView(R.drawable.ic_filter, "muted",
+                20, false));
+        String[] filters = {"All", "Info", "Warning", "Error"};
+        for (String filter : filters) {
+            TextView chip = new TextView(this);
+            chip.setText(filter);
+            chip.setTextSize(13);
+            chip.setPadding(dp(11), dp(5), dp(11), dp(5));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.setMargins(dp(3), 0, dp(3), 0);
+            chip.setLayoutParams(cp);
+            chip.setOnClickListener(v -> {
+                devFilter = filter;
+                styleDevChips();
+                renderDevTools();
+            });
+            pressable(chip, 0.92f);
+            devFilterViews.add(chip);
+            devConsoleBar.addView(chip);
+        }
+        View spacer = new View(this);
+        devConsoleBar.addView(spacer, new LinearLayout.LayoutParams(
+                0, 1, 1f));
+        devConsoleBar.addView(iconButton(R.drawable.ic_copy,
+                "Copy console", "muted", v -> copyDevConsole()));
+        devToolsSheet.addView(devConsoleBar);
+
+        devScroll = new ScrollView(this);
+        devContent = new LinearLayout(this);
+        devContent.setOrientation(LinearLayout.VERTICAL);
+        devContent.setPadding(dp(10), dp(6), dp(10), dp(12));
+        devScroll.addView(devContent);
+        devToolsSheet.addView(devScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        devInputBar = new LinearLayout(this);
+        devInputBar.setOrientation(LinearLayout.HORIZONTAL);
+        devInputBar.setGravity(Gravity.CENTER_VERTICAL);
+        devInputBar.setPadding(dp(14), dp(2), dp(4), dp(6));
+        devInputBar.setBackgroundColor(theme.surface2);
+        TextView prompt = new TextView(this);
+        prompt.setText(">");
+        prompt.setTextSize(17);
+        prompt.setTypeface(Typeface.DEFAULT_BOLD);
+        prompt.setTextColor(theme.accentText);
+        devInputBar.addView(prompt);
+        devInput = new EditText(this);
+        devInput.setHint("JavaScript expression, e.g. document.title");
+        devInput.setSingleLine(true);
+        devInput.setTextSize(14);
+        devInput.setTextColor(theme.text);
+        devInput.setHintTextColor(theme.muted);
+        devInput.setBackgroundColor(Color.TRANSPARENT);
+        devInput.setPadding(dp(10), dp(8), dp(6), dp(8));
+        devInput.setImeOptions(EditorInfo.IME_ACTION_GO);
+        devInput.setOnEditorActionListener((v, actionId, event) -> {
+            runConsoleInput();
+            return true;
+        });
+        devInputBar.addView(devInput, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        devInputBar.addView(iconButton(R.drawable.ic_play,
+                "Run expression", "accent", v -> runConsoleInput()));
+        devToolsSheet.addView(devInputBar);
+
+        styleDevTabs();
+        styleDevChips();
+    }
+
+    private void styleDevSheetBackground() {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(theme.surface);
+        float r = dp(18);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        devToolsSheet.setBackground(bg);
+    }
+
+    private void styleDevTabs() {
+        for (TextView tab : devTabViews) {
+            boolean selected = devTab.equals(tab.getText().toString());
+            tab.setBackground(selected
+                    ? roundedBg(theme.accent, 10) : null);
+            tab.setTextColor(selected ? Color.WHITE : theme.muted);
+            tab.setTypeface(selected ? Typeface.DEFAULT_BOLD
+                    : Typeface.DEFAULT);
+        }
+    }
+
+    private void styleDevChips() {
+        for (TextView chip : devFilterViews) {
+            boolean selected = devFilter.equals(chip.getText().toString());
+            chip.setBackground(selected
+                    ? roundedBg(theme.accent, 999)
+                    : roundedBg(theme.surface2, 999));
+            chip.setTextColor(selected ? Color.WHITE : theme.muted);
+            chip.setTypeface(selected ? Typeface.DEFAULT_BOLD
+                    : Typeface.DEFAULT);
+        }
+    }
+
+    private void selectDevTab(String name) {
+        devTab = name;
+        styleDevTabs();
+        renderDevTools();
+        devContent.animate().cancel();
+        devContent.setAlpha(0f);
+        devContent.setTranslationX(dp(14));
+        devContent.animate().alpha(1f).translationX(0f)
+                .setDuration(200)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        if (!"Console".equals(name) && !"Network".equals(name)) {
+            requestDevSnapshot();
+        }
+    }
+
+    private void setDevToolsOpen(boolean open) {
+        if (devToolsSheet == null) return;
+        int height = devToolsSheet.getLayoutParams().height;
+        devToolsSheet.animate().cancel();
+        if (open) {
+            styleDevSheetBackground();
+            styleDevTabs();
+            styleDevChips();
+            renderDevTools();
+            devToolsSheet.setVisibility(View.VISIBLE);
+            devToolsSheet.bringToFront();
+            devFabWrap.bringToFront();
+            devToolsSheet.setTranslationY(height);
+            devToolsSheet.animate().translationY(0f).setDuration(300)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            devFab.animate().rotation(45f).setDuration(260)
+                    .setInterpolator(new OvershootInterpolator(1.6f))
+                    .start();
+        } else {
+            devToolsSheet.animate().translationY(height)
+                    .setDuration(230)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        devToolsSheet.setVisibility(View.GONE);
+                        devToolsSheet.setTranslationY(0f);
+                    }).start();
+            devFab.animate().rotation(0f).setDuration(260)
+                    .setInterpolator(new OvershootInterpolator(1.6f))
+                    .start();
+        }
+    }
+
+    private void updateDevBadge() {
+        if (devBadge == null) return;
+        if (devErrorCount > 0) {
+            devBadge.setText(devErrorCount > 99
+                    ? "99+" : String.valueOf(devErrorCount));
+            devBadge.setPadding(dp(6), 0, dp(6), 0);
+            if (devBadge.getVisibility() != View.VISIBLE) {
+                devBadge.setVisibility(View.VISIBLE);
+                devBadge.setScaleX(0.4f);
+                devBadge.setScaleY(0.4f);
+                devBadge.animate().scaleX(1f).scaleY(1f)
+                        .setDuration(260)
+                        .setInterpolator(new OvershootInterpolator(2.6f))
+                        .start();
+            }
+        } else {
+            devBadge.setVisibility(View.GONE);
+        }
+    }
+
+    private void resetDevTools() {
+        devConsole.clear();
+        devNetwork.clear();
+        devResources.clear();
+        devElements = "";
+        devInfo = "";
+        devErrorCount = 0;
+        updateDevBadge();
+        if (devToolsSheet != null
+                && devToolsSheet.getVisibility() == View.VISIBLE) {
+            renderDevTools();
+        }
+    }
+
+    private void addConsole(String level, String message) {
+        if (level == null) level = "log";
+        if (message == null) message = "";
+        if (message.length() > 2000) {
+            message = message.substring(0, 2000) + "...";
+        }
+        String time = new SimpleDateFormat("HH:mm:ss", Locale.US)
+                .format(new Date());
+        devConsole.add(new String[]{level, message, time});
+        while (devConsole.size() > 500) devConsole.remove(0);
+        if ("error".equals(level)) {
+            devErrorCount++;
+            updateDevBadge();
+        }
+        if (devToolsSheet != null
+                && devToolsSheet.getVisibility() == View.VISIBLE
+                && "Console".equals(devTab)) {
+            renderDevTools();
+        }
+    }
+
+    private void recordNetwork(String method, String url, String status,
+                               String detail) {
+        if (url == null || url.isEmpty()) return;
+        if (method == null || method.isEmpty()) method = "GET";
+        if (status == null) status = "";
+        // Merge fetch/XHR status into the intercepted resource entry.
+        for (int i = devNetwork.size() - 1;
+                i >= 0 && i >= devNetwork.size() - 60; i--) {
+            String[] e = devNetwork.get(i);
+            if (e[1].equals(url) && e[0].equalsIgnoreCase(method)
+                    && (e[2].isEmpty() || status.isEmpty())) {
+                if (!status.isEmpty()) e[2] = status;
+                if (detail != null && !"resource".equals(detail)) {
+                    e[3] = detail;
+                }
+                if (devToolsSheet != null
+                        && devToolsSheet.getVisibility() == View.VISIBLE
+                        && "Network".equals(devTab)) renderDevTools();
+                return;
+            }
+        }
+        devNetwork.add(new String[]{method.toUpperCase(Locale.US), url,
+                status, detail == null ? "" : detail});
+        while (devNetwork.size() > 300) devNetwork.remove(0);
+        if (devToolsSheet != null
+                && devToolsSheet.getVisibility() == View.VISIBLE
+                && "Network".equals(devTab)) renderDevTools();
+    }
+
+    private void addResource(String name, String type, String detail) {
+        if (name == null || name.isEmpty()) return;
+        for (String[] e : devResources) {
+            if (e[0].equals(name)) {
+                e[1] = type;
+                e[2] = detail;
+                return;
+            }
+        }
+        devResources.add(new String[]{name, type, detail});
+        while (devResources.size() > 300) devResources.remove(0);
+        if (devToolsSheet != null
+                && devToolsSheet.getVisibility() == View.VISIBLE
+                && "Resources".equals(devTab)) renderDevTools();
+    }
+
+    private void requestDevSnapshot() {
+        if (previewWeb == null) return;
+        try {
+            previewWeb.evaluateJavascript(DEV_SNAPSHOT_JS, null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void copyDevConsole() {
+        StringBuilder out = new StringBuilder();
+        for (String[] e : devConsole) {
+            if (!devFilterMatches(e[0])) continue;
+            out.append(e[2]).append(" [").append(e[0]).append("] ")
+                    .append(e[1]).append("\n");
+        }
+        if (out.length() == 0) {
+            toast("Console is empty");
+            return;
+        }
+        copyToClipboard("JustEdit console", out.toString());
+        toast("Console copied");
+    }
+
+    private boolean devFilterMatches(String level) {
+        if ("All".equals(devFilter)) return true;
+        if ("Info".equals(devFilter)) {
+            return "info".equals(level) || "log".equals(level)
+                    || "debug".equals(level) || "result".equals(level)
+                    || "input".equals(level);
+        }
+        if ("Warning".equals(devFilter)) return "warning".equals(level);
+        if ("Error".equals(devFilter)) return "error".equals(level);
+        return true;
+    }
+
+    private void runConsoleInput() {
+        String expr = devInput.getText().toString().trim();
+        if (expr.isEmpty() || previewWeb == null) return;
+        devInput.setText("");
+        addConsole("input", "> " + expr);
+        String js = "(function(){try{var r=eval(" + JSONObject.quote(expr)
+                + ");if(r===undefined)return 'undefined';"
+                + "try{return typeof r==='object'&&r!==null"
+                + "?JSON.stringify(r):String(r)}catch(e){return String(r)}}"
+                + "catch(e){return 'Error: '+(e&&e.message?e.message:e)}})()";
+        previewWeb.evaluateJavascript(js, value -> {
+            String result = value;
+            try {
+                if (value != null && !"null".equals(value)) {
+                    result = new JSONArray("[" + value + "]").getString(0);
+                }
+            } catch (Throwable ignored) {
+            }
+            if (result == null || "null".equals(result)) result = "null";
+            addConsole(result.startsWith("Error:") ? "error" : "result",
+                    result);
+        });
+    }
+
+    private TextView devText(String text, float size, int color,
+                             boolean mono, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        if (mono) view.setTypeface(Typeface.MONOSPACE);
+        if (bold) view.setTypeface(Typeface.DEFAULT_BOLD);
+        view.setTextIsSelectable(true);
+        return view;
+    }
+
+    private void devEntry(int color, String title, String sub) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(dp(4), dp(7), dp(4), dp(7));
+        View dot = new View(this);
+        dot.setBackground(roundedBg(color, 4));
+        LinearLayout.LayoutParams dotParams =
+                new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotParams.setMargins(0, dp(5), dp(10), 0);
+        row.addView(dot, dotParams);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(devText(title, 13, theme.text, true, false));
+        if (sub != null && !sub.isEmpty()) {
+            texts.addView(devText(sub, 11.5f, theme.muted, true, false));
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        devContent.addView(row);
+        View divider = new View(this);
+        divider.setBackgroundColor(theme.divider);
+        devContent.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+    }
+
+    private void devActionRow(String summary, String actionLabel,
+                              Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4), dp(4), dp(4), dp(8));
+        TextView text = devText(summary, 13, theme.muted, false, false);
+        row.addView(text, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView button = new TextView(this);
+        button.setText(actionLabel);
+        button.setTextSize(13);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        button.setTextColor(theme.accentText);
+        button.setBackground(roundedBg(theme.highlight, 999));
+        button.setPadding(dp(14), dp(7), dp(14), dp(7));
+        button.setOnClickListener(v -> action.run());
+        pressable(button, 0.92f);
+        row.addView(button);
+        devContent.addView(row);
+    }
+
+    private void devEmpty(String text) {
+        TextView view = devText(text, 13.5f, theme.muted, false, false);
+        view.setPadding(dp(4), dp(18), dp(4), dp(18));
+        view.setGravity(Gravity.CENTER);
+        devContent.addView(view);
+    }
+
+    private int devLevelColor(String level) {
+        if ("error".equals(level)) return Color.rgb(0xF8, 0x71, 0x71);
+        if ("warning".equals(level)) return Color.rgb(0xFB, 0xBF, 0x24);
+        if ("info".equals(level)) return Theme.CYAN;
+        if ("result".equals(level)) return theme.accentText;
+        if ("input".equals(level)) return theme.muted;
+        return theme.text;
+    }
+
+    private void renderDevTools() {
+        if (devContent == null) return;
+        boolean console = "Console".equals(devTab);
+        devConsoleBar.setVisibility(console ? View.VISIBLE : View.GONE);
+        devInputBar.setVisibility(console ? View.VISIBLE : View.GONE);
+        devContent.removeAllViews();
+        if (console) {
+            int shown = 0;
+            for (String[] e : devConsole) {
+                if (!devFilterMatches(e[0])) continue;
+                devEntry(devLevelColor(e[0]), e[1],
+                        e[2] + "  \u00B7  " + e[0]);
+                shown++;
+            }
+            if (shown == 0) {
+                devEmpty("No console messages yet.\nconsole.log(), "
+                        + "warnings and JS errors from your page "
+                        + "appear here.");
+            }
+            devScroll.post(() ->
+                    devScroll.fullScroll(View.FOCUS_DOWN));
+        } else if ("Network".equals(devTab)) {
+            devActionRow(devNetwork.size() + " request(s)", "Clear", () -> {
+                devNetwork.clear();
+                renderDevTools();
+            });
+            if (devNetwork.isEmpty()) {
+                devEmpty("No network requests yet.\nOnline CSS, JS, "
+                        + "images and fetch/XHR calls appear here.");
+            }
+            for (String[] e : devNetwork) {
+                int color = "error".equals(e[2])
+                        || e[2].startsWith("4") || e[2].startsWith("5")
+                        ? Color.rgb(0xF8, 0x71, 0x71)
+                        : e[2].startsWith("2") || e[2].startsWith("3")
+                        ? Color.rgb(0x34, 0xD3, 0x99) : Theme.CYAN;
+                devEntry(color,
+                        e[0] + (e[2].isEmpty() ? "" : "  " + e[2])
+                                + (e[3].isEmpty() ? "" : "  \u00B7  " + e[3]),
+                        e[1]);
+            }
+        } else if ("Resources".equals(devTab)) {
+            devActionRow(devResources.size() + " resource(s)", "Refresh",
+                    this::requestDevSnapshot);
+            if (devResources.isEmpty()) {
+                devEmpty("No resources recorded yet.\nTap Refresh after "
+                        + "the page loads.");
+            }
+            for (String[] e : devResources) {
+                devEntry(Theme.CYAN, e[0], e[1] + "  \u00B7  " + e[2]);
+            }
+        } else if ("Elements".equals(devTab)) {
+            devActionRow("DOM tree snapshot", "Refresh",
+                    this::requestDevSnapshot);
+            if (devElements.isEmpty()) {
+                devEmpty("No snapshot yet. Tap Refresh.");
+            } else {
+                devContent.addView(devText(devElements, 12, theme.text,
+                        true, false));
+            }
+        } else { // Info
+            devActionRow("Page information", "Refresh",
+                    this::requestDevSnapshot);
+            if (devInfo.isEmpty()) {
+                devEmpty("No page info yet. Tap Refresh.");
+            } else {
+                devContent.addView(devText(devInfo, 13, theme.text,
+                        true, false));
+            }
+        }
+    }
+
+    private void togglePreviewDark() {
+        previewDark = !previewDark;
+        previewDarkButton.setColorFilter(previewDark
+                ? theme.accentText : theme.text);
+        applyPreviewDark();
+        toast(previewDark ? "Preview dark mode on"
+                : "Preview dark mode off");
+    }
+
+    private void applyPreviewDark() {
+        if (previewWeb == null) return;
+        String js = "(function(on){var id='justedit-preview-dark';"
+                + "var old=document.getElementById(id);"
+                + "if(old)old.remove();"
+                + "if(on){var st=document.createElement('style');st.id=id;"
+                + "st.textContent='html{filter:invert(1) hue-rotate(180deg);"
+                + "background:#111}img,video,canvas,iframe,picture"
+                + "{filter:invert(1) hue-rotate(180deg)}';"
+                + "(document.head||document.documentElement)"
+                + ".appendChild(st)}})(" + previewDark + ")";
+        try {
+            previewWeb.evaluateJavascript(js, null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void openPreviewExternal() {
+        String url = previewWeb == null ? null : previewWeb.getUrl();
+        if (url != null && (url.startsWith("http://")
+                || url.startsWith("https://"))) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(url)));
+                return;
+            } catch (Throwable t) {
+                toast("No browser available");
+                return;
+            }
+        }
+        toast("Local preview - this page has no web address yet. "
+                + "Links inside it open in the preview.");
+    }
+
     private void runHtml() {
         if (!isHtml(active)) return;
-        previewTitle.setText(active.name);
+        previewTitle.setText("Preview");
+        if (active.uri != null && "file".equals(active.uri.getScheme())
+                && active.uri.getPath() != null) {
+            previewSubtitle.setText(active.uri.getPath());
+        } else if (active.uri != null) {
+            previewSubtitle.setText(active.name);
+        } else {
+            previewSubtitle.setText(active.name + "  \u00B7  unsaved preview");
+        }
         previewOverlay.setBackgroundColor(theme.bg);
+        styleDevSheetBackground();
+        devInputBar.setBackgroundColor(theme.surface2);
+        styleDevTabs();
+        styleDevChips();
         previewOverlay.setVisibility(View.VISIBLE);
         previewOverlay.bringToFront();
+        fadeSlideIn(previewOverlay, 36, 260);
+        devFabWrap.animate().cancel();
+        devFabWrap.setScaleX(0.4f);
+        devFabWrap.setScaleY(0.4f);
+        devFabWrap.setAlpha(0f);
+        devFabWrap.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                .setStartDelay(140).setDuration(320)
+                .setInterpolator(new OvershootInterpolator(2.4f)).start();
         loadHtmlPreview();
+    }
+
+    /** Insert the DevTools hook after <head> (doctype stays first). */
+    private String injectDevHook(String html) {
+        String script = "<script>" + DEV_HOOK_JS + "</script>";
+        Matcher head = Pattern.compile("(?i)<head[^>]*>").matcher(html);
+        if (head.find()) {
+            return html.substring(0, head.end()) + script
+                    + html.substring(head.end());
+        }
+        Matcher htmlTag = Pattern.compile("(?i)<html[^>]*>").matcher(html);
+        if (htmlTag.find()) {
+            return html.substring(0, htmlTag.end()) + script
+                    + html.substring(htmlTag.end());
+        }
+        return script + html;
     }
 
     /** (Re)run the current editor content, saved or not. */
@@ -2683,6 +3776,8 @@ public class MainActivity extends Activity {
             toast("Could not read the current file");
             return;
         }
+        resetDevTools();
+        addConsole("info", "Running " + active.name);
         // Best-effort base for relative resources when the file has a
         // real file:// path; SAF content:// files have no usable base,
         // so inline and online (https) resources are the reliable path.
@@ -2692,17 +3787,32 @@ public class MainActivity extends Activity {
             int slash = path == null ? -1 : path.lastIndexOf('/');
             if (slash > 0) base = "file://" + path.substring(0, slash + 1);
         }
-        previewWeb.loadDataWithBaseURL(base, html, "text/html", "UTF-8",
-                null);
+        previewWeb.loadDataWithBaseURL(base, injectDevHook(html),
+                "text/html", "UTF-8", null);
     }
 
     private void closeHtmlPreview() {
-        if (previewWeb != null) {
-            previewWeb.stopLoading();
-            previewWeb.loadUrl("about:blank");
-            previewWeb.clearHistory();
+        if (devToolsSheet != null
+                && devToolsSheet.getVisibility() == View.VISIBLE) {
+            devToolsSheet.animate().cancel();
+            devToolsSheet.setVisibility(View.GONE);
+            devToolsSheet.setTranslationY(0f);
+            devFab.setRotation(0f);
         }
-        previewOverlay.setVisibility(View.GONE);
+        if (previewWeb != null) previewWeb.stopLoading();
+        previewOverlay.animate().cancel();
+        previewOverlay.animate().alpha(0f).translationY(dp(28))
+                .setDuration(200)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    previewOverlay.setVisibility(View.GONE);
+                    previewOverlay.setAlpha(1f);
+                    previewOverlay.setTranslationY(0f);
+                    if (previewWeb != null) {
+                        previewWeb.loadUrl("about:blank");
+                        previewWeb.clearHistory();
+                    }
+                }).start();
         if (active != null) active.editor.requestFocus();
     }
 
@@ -2768,13 +3878,22 @@ public class MainActivity extends Activity {
         panelOverlay.setVisibility(View.VISIBLE);
         panelOverlay.bringToFront();
         builder.run();
+        fadeSlideIn(panelOverlay, 28, 240);
     }
 
     private void closePanel() {
         currentPanel = null;
         panelRebuilder = null;
         panelBackOverride = null;
-        panelOverlay.setVisibility(View.GONE);
+        panelOverlay.animate().cancel();
+        panelOverlay.animate().alpha(0f).translationY(dp(20))
+                .setDuration(180)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    panelOverlay.setVisibility(View.GONE);
+                    panelOverlay.setAlpha(1f);
+                    panelOverlay.setTranslationY(0f);
+                }).start();
         if (active != null) active.editor.requestFocus();
     }
 
@@ -3130,6 +4249,14 @@ public class MainActivity extends Activity {
             panelInfoRow(editing, R.drawable.ic_code, "Keyboard shortcuts",
                     "Ctrl+S save, Ctrl+O open, Ctrl+N new tab, Ctrl+F find, "
                             + "Ctrl+Z undo, Ctrl+Y redo, Ctrl+R run HTML.");
+            panelInfoRow(editing, R.drawable.ic_devtools, "HTML Run & DevTools",
+                    "HTML files show a violet Run button in the bottom "
+                            + "bar. The preview has a floating wrench "
+                            + "button (draggable, red badge counts JS "
+                            + "errors) opening Console, Elements, Network, "
+                            + "Resources and Info - with live console "
+                            + "capture, filters, and a > prompt to run "
+                            + "JavaScript in the page.");
             panelInfoRow(editing, R.drawable.ic_search, "Search & replace",
                     "Case-sensitive and regex options in the search bar. "
                             + "Checkmarks in the tools menu show the real "
@@ -3765,13 +4892,31 @@ public class MainActivity extends Activity {
                                             .MIME_TYPE_DIR
                                             : FileIO.mimeForName(name),
                                     name);
+                            if (!folder && created != null) {
+                                String made = FileIO.displayName(
+                                        getContentResolver(), created);
+                                if (made.startsWith(name + ".")) {
+                                    // Provider appended an extension
+                                    // (game.html.txt): rename back to
+                                    // the exact typed name.
+                                    try {
+                                        Uri renamed = DocumentsContract
+                                                .renameDocument(
+                                                        getContentResolver(),
+                                                        created, name);
+                                        if (renamed != null) created = renamed;
+                                    } catch (Throwable ignored) {
+                                    }
+                                }
+                            }
+                            Uri target = created;
                             runOnUiThread(() -> {
                                 toast(folder ? "Folder created"
                                         : "File created");
                                 fsLoadFolder();
-                                if (!folder && created != null) {
+                                if (!folder && target != null) {
                                     closePanel();
-                                    openUri(created, true);
+                                    openUri(target, true);
                                 }
                             });
                         } catch (Exception e) {

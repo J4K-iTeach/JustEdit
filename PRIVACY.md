@@ -10,7 +10,10 @@ JustEdit does not collect, transmit, or share any personal data.
   and (2) when you tap Run on an HTML file, the preview loads any
   online resources that page itself references (for example CDN
   scripts, styles, or images), exactly as a browser would. The HTML
-  preview cannot read other files on your device.
+  preview cannot read other files on your device. The DevTools
+  panel (Console/Elements/Network/Resources/Info) only displays
+  that page's own console messages and request metadata inside
+  the app; it sends nothing anywhere.
 - Files you open stay on your device. JustEdit only accesses files you
   pick through the system file picker or open from another app.
 - Recent-file names, pinned files, settings, unsaved drafts, and crash

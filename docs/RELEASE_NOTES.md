@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/J4K-iTeach/JustEdit/main/docs/justedit-logo.svg" width="120" alt="JustEdit Code Slash logo"></p>
 
-## JustEdit V0.3.3 — Just edit. Fast, accurate, full-featured.
+## JustEdit V0.3.4 — Just edit. Fast, accurate, full-featured.
 
 A lightweight code editor for Android with 26-language syntax
 highlighting, multiple tabs, a built-in File Station, regex search
@@ -17,22 +17,38 @@ works fully offline. **Powered by J4K iTeach, Inc.**
 
 ### What's new
 
-- **HTML Run button**: when the active file's language is HTML
-  (`.html`, `.htm`, or `.xhtml`, or HTML picked manually in Syntax),
-  a violet **Run** (play) button appears in the bottom bar, beside
-  Search and Save. For every other language it stays hidden - the
-  bottom bar does not change at all
-- Tap Run for a **full-screen live preview** of the code exactly as
-  it is in the editor, unsaved changes included. JavaScript runs,
-  inline CSS/JS and online resources the page references (CDN
-  scripts, styles, images) load, pinch zoom works, links stay in
-  the preview, and the refresh icon in the preview header runs your
-  latest edits again. Back returns to the editor. Ctrl+R also runs
-- The preview cannot read other files on your device: local-file
-  access is disabled in the preview, so page script stays in its
-  own page
-- Premium Material Symbols icons and the hidden-until-a-new-release
-  update download button from V0.3.2 remain
+- **Save keeps your exact extension**: saving an untitled file now
+  asks for the full file name first (for example `game.html` or
+  `main.py`), then opens the location picker with that exact name.
+  No more `game.html.txt` - previously the system picker was
+  launched as plain text, so the storage provider appended `.txt`
+  after whatever extension you typed. The same protection applies
+  to Save As and to New File in File Station, including a rename
+  safety net if a provider still appends an extension. Because the
+  saved name is now really `.html`, the language switches to HTML
+  and the violet Run button appears in the bottom bar
+- **HTML DevTools, like a real browser**: the preview now has a
+  **Preview** header with the file path, a loading progress bar,
+  preview dark-mode toggle, open-in-browser for web pages, and a
+  draggable floating wrench button (bottom right, with a red error
+  badge) that slides up a DevTools panel - **Console** (live
+  `console.log`/warning/error capture, JS error reporting,
+  All/Info/Warning/Error filters, clear, copy, and a `>` prompt to
+  run JavaScript expressions in the page), **Elements** (DOM tree
+  snapshot), **Network** (every online request with method, status
+  and timing, including fetch/XHR), **Resources** (loaded files
+  with type and timing), and **Info** (title, URL, viewport,
+  element/script/image counts). Everything stays on-device
+- **Normal animations everywhere, no LITE feel**: every icon
+  button, symbol chip, menu row and tab now presses with a smooth
+  scale-and-spring, the drawer slides in, panels and the HTML
+  preview fade-slide, menus pop, the Run button springs in when an
+  HTML file becomes active, and the DevTools sheet slides up with
+  its wrench button rotating - all short 140-300 ms motions so the
+  app still feels fast
+- Premium Material Symbols icons (62 fetched from Google Fonts,
+  including the new DevTools wrench) and the
+  hidden-until-a-new-release update download button remain
 
 ### Editor highlights
 
