@@ -2164,7 +2164,8 @@ public class MainActivity extends Activity {
      * with MIME text/plain (from untitled.txt), so when the user edited
      * the title to game.html in the system UI, the storage provider
      * appended its own .txt to match the MIME type. Asking here and
-     * launching the picker with type */* keeps the typed name exact -
+     * launching the picker with a wildcard MIME type keeps the
+     * typed name exact -
      * game.html stays game.html, main.py stays main.py.
      */
     private void promptSaveAs(Document doc, Uri keepUri, String initial) {

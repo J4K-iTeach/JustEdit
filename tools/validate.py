@@ -240,6 +240,30 @@ _tinted = [os.path.basename(f) for f in
            or 'android:tint' in open(f, encoding='utf-8').read()]
 check(not _tinted, f'no android:tint in icon drawables (bad={_tinted})')
 
+# A "*/" inside a block comment (e.g. writing the wildcard MIME type
+# literally) closes the comment early and breaks compilation - this
+# exact bug failed Build #15. Flag any block-comment line whose */
+# is not the closing token at end of line.
+_bad_comment = []
+for _jf in _glob.glob(os.path.join(MAIN, 'java/com/j4k/justedit/*.java')):
+    _in_block = False
+    for _ln, _raw in enumerate(open(_jf, encoding='utf-8'), 1):
+        # Ignore string literals and // comments: "*/*" as a MIME type
+        # string is not a comment opener.
+        _line = re.sub(r'"(?:\\.|[^"\\])*"', '""', _raw)
+        if not _in_block and '//' in _line:
+            _line = _line.split('//', 1)[0]
+        _stripped = _line.strip()
+        if _in_block:
+            if '*/' in _line:
+                if not _stripped.endswith('*/'):
+                    _bad_comment.append(f"{os.path.basename(_jf)}:{_ln}")
+                _in_block = False
+        elif '/*' in _line and '*/' not in _line.split('/*', 1)[1]:
+            _in_block = True
+check(not _bad_comment,
+      f'no early */ inside block comments (bad={_bad_comment})')
+
 # --- Docs / workflow -------------------------------------------------------
 for rel in ("README.md", "LICENSE", "NOTICE.md", "SECURITY.md",
             "PRIVACY.md", "TERMS.md", "docs/RELEASE_NOTES.md",
