@@ -6,13 +6,13 @@
 
 ### Just edit. Fast, accurate, full-featured code editing for Android.
 
-[![Version](https://img.shields.io/badge/version-V0.3.5-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![Version](https://img.shields.io/badge/version-V0.3.6-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-14102E)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![APK size](https://img.shields.io/badge/APK-~3%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![License](https://img.shields.io/badge/license-MIT-7C3AED)](LICENSE)
 [![Offline](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20trackers%20%C2%B7%20offline-14102E)](PRIVACY.md)
 
-**[⬇ Download JustEdit V0.3.5](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
+**[⬇ Download JustEdit V0.3.6](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
 
 </div>
 
@@ -32,7 +32,7 @@ and cyan `#22D3EE` accents.
 
 | | |
 |---|---|
-| **Version** | V0.3.5 |
+| **Version** | V0.3.6 |
 | **Package** | `com.j4k.justedit` |
 | **Requires** | Android 8.0 (API 26) or higher |
 | **APK** | One universal APK, about 3 MB |
@@ -45,7 +45,7 @@ and cyan `#22D3EE` accents.
 3. Install it on your phone. Updates install over previous
    permanently signed versions.
 
-> V0.3.5 is a **permanently signed full release** and installs over
+> V0.3.6 is a **permanently signed full release** and installs over
 > V0.2.0 and later. Coming from V0.1.x, uninstall the previous
 > version once first; every later update installs over.
 
@@ -56,8 +56,8 @@ and cyan `#22D3EE` accents.
   tab shows a clean empty state instead of spawning a duplicate
   untitled tab, and the same file never opens twice
 - Word wrap that fits the screen (long code breaks at the edge),
-  no keyboard auto-space/autocorrect while typing, and a readable
-  status pill: `Ln 10, Col 21 • Plain Text • UTF-8 • LF • Saved`
+  no keyboard auto-space/autocorrect while typing, and a clean
+  status line with no container: `Ln 1, Col 1 • Plain Text`
 - Syntax highlighting for 26 languages (Python, JavaScript, TypeScript,
   HTML, CSS, JSON, Java, Kotlin, PHP, C, C++, C#, Go, Rust, Shell,
   Markdown, XML, YAML, SQL, Ruby, Swift, Dart, Lua, INI/Env, Dockerfile,
