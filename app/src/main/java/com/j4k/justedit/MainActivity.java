@@ -3341,9 +3341,9 @@ public class MainActivity extends Activity {
                 }
                 if ("http".equals(scheme) || "https".equals(scheme)) {
                     String method = request.getMethod();
-                    String url = request.getUrl().toString();
+                    String requestUrl = request.getUrl().toString();
                     runOnUiThread(() ->
-                            recordNetwork(method, url, "", "resource"));
+                            recordNetwork(method, requestUrl, "", "resource"));
                 }
                 return null; // let the WebView load it normally
             }
