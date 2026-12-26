@@ -105,8 +105,14 @@ check('android:label="@string/app_name"' in manifest, "manifest label is JustEdi
 check(".MainActivity" in manifest, "manifest declares MainActivity")
 
 gradle = read(os.path.join(ROOT, "app/build.gradle.kts"))
-for needle in ('applicationId = "com.j4k.justedit"', "versionCode = 8",
-               'versionName = "0.3.4"', "minSdk = 26", "targetSdk = 35",
+_version_match = re.search(r'versionName = "(\d+\.\d+\.\d+)"', gradle)
+check(_version_match is not None, "versionName is a release version")
+APP_VERSION = _version_match.group(1) if _version_match else ""
+_code_match = re.search(r"versionCode = (\d+)", gradle)
+check(_code_match is not None and int(_code_match.group(1)) >= 9,
+      "versionCode present and monotonic")
+for needle in ('applicationId = "com.j4k.justedit"',
+               "minSdk = 26", "targetSdk = 35",
                "io.github.rosemoe:editor:0.24.4",
                "io.github.rosemoe:language-textmate:0.24.4",
                "desugar_jdk_libs:2.1.5", "isCoreLibraryDesugaringEnabled = true"):
@@ -263,6 +269,25 @@ for _jf in _glob.glob(os.path.join(MAIN, 'java/com/j4k/justedit/*.java')):
             _in_block = True
 check(not _bad_comment,
       f'no early */ inside block comments (bad={_bad_comment})')
+
+# --- V0.3.5 regression guards -------------------------------------------
+_main = java_sources.get("MainActivity.java", "")
+for needle, label in (
+        ("closingDocs", "tab close double-tap guard"),
+        ("No file open", "closing last tab shows empty state"),
+        ("setWordwrap(settings.wordWrap() && !doc.largeMode,",
+         "word wrap breaks long lines to screen"),
+        ("TYPE_TEXT_FLAG_NO_SUGGESTIONS",
+         "keyboard suggestions/auto-space off in editor"),
+        ("justedit.local", "same-folder HTML resources origin"),
+        ("serveSiblingResource", "same-folder CSS/JS/image serving"),
+        ("ic_more", "recent rows use horizontal three dots"),
+        ("drawerFileContainer", "recent files inside a container"),
+        ("View all recent files", "drawer recent capped with view all"),
+        ("Ln ", "status pill line/column")):
+    check(needle in _main, f"MainActivity: {label}")
+check("newUntitled();\n        } else if (active == doc)" not in _main,
+      "closing last tab does not spawn a duplicate untitled")
 
 # --- Docs / workflow -------------------------------------------------------
 for rel in ("README.md", "LICENSE", "NOTICE.md", "SECURITY.md",
