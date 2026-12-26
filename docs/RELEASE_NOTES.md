@@ -17,6 +17,7 @@ works fully offline. **Powered by J4K iTeach, Inc.**
 
 ### What's new
 
+- **Untitled numbering fixed**: with no untitled tab open the next one starts again at `untitled-1`, and deleting the last untitled reuses its number instead of climbing to 23, 24, ...
 - **Clean status line**: the container around the line/column
   status is removed. Under the file name you now see only
   `Ln 1, Col 1 • Plain Text` — simple and hindi magulo
