@@ -1539,15 +1539,21 @@ public class MainActivity extends Activity {
     }
 
     private void newUntitled() {
-        String name;
+        // Smallest free number wins: no untitled open -> untitled-1,
+        // deleted the last one -> its number is reused, never a
+        // runaway untitled-23, untitled-24, ...
+        int number = 1;
         boolean taken;
+        String name;
         do {
-            name = "untitled-" + (untitledCounter++) + ".txt";
+            name = "untitled-" + number + ".txt";
             taken = false;
             for (Document doc : docs) {
                 if (name.equals(doc.name)) taken = true;
             }
+            if (taken) number++;
         } while (taken);
+        untitledCounter = number + 1;
         createDocument(name, "", null, null, "plain", false, false);
     }
 
