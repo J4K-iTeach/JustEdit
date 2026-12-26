@@ -54,6 +54,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -64,9 +66,14 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashSet;
@@ -108,6 +115,7 @@ public class MainActivity extends Activity {
     private LinearLayout topBar;
     private LinearLayout tabStrip;
     private FrameLayout editorFrame;
+    private LinearLayout emptyState;
     private LinearLayout searchBar;
     private LinearLayout bottomBar;
     private ImageButton runButton; // HTML only, hidden for other languages
@@ -182,6 +190,11 @@ public class MainActivity extends Activity {
     private int pendingOpens;
     private Uri pendingSaveAsKeepUri;
     private Document pendingCloseAfterSave;
+    private Runnable pendingSaveCallback;
+    private final Set<Document> closingDocs =
+            Collections.newSetFromMap(new WeakHashMap<>());
+    private final Set<String> pendingOpenUris = new LinkedHashSet<>();
+    private Document previewDoc; // HTML doc whose folder feeds Run
     private int pendingDraftId = -1; // consumed by createDocument
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable autosaveRunnable;
@@ -546,9 +559,21 @@ public class MainActivity extends Activity {
                 Typeface.NORMAL));
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        subtitleView = label("", 12, "muted");
+        // Status pill: readable at a glance, never faint tiny text.
+        subtitleView = label("", 12.5f, "chip");
         subtitleView.setSingleLine(true);
         subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+        subtitleView.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        subtitleView.setTextColor(theme.text);
+        subtitleView.setBackground(roundedBg(theme.surface2, 8));
+        subtitleView.setPadding(dp(8), dp(2), dp(8), dp(2));
+        LinearLayout.LayoutParams subtitleParams =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        subtitleParams.setMargins(0, dp(2), 0, 0);
+        subtitleView.setLayoutParams(subtitleParams);
         titleColumn.addView(titleView);
         titleColumn.addView(subtitleView);
         topBar.addView(titleColumn, new LinearLayout.LayoutParams(
@@ -560,7 +585,7 @@ public class MainActivity extends Activity {
         topBar.addView(iconButton(R.drawable.ic_dots, "Tools", "text",
                 v -> showToolsMenu(v)));
         main.addView(topBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
 
         // Tabs row.
         HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
@@ -578,6 +603,7 @@ public class MainActivity extends Activity {
         editorFrame = new FrameLayout(this);
         main.addView(editorFrame, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        buildEmptyState();
 
         buildSearchBar(main);
         buildBottomBar(main);
@@ -585,6 +611,44 @@ public class MainActivity extends Activity {
         buildPanelOverlay();
         buildHtmlPreview();
         setContentView(root);
+    }
+
+    /** Shown when the last tab is closed - closing never spawns a
+     *  replacement untitled tab that looks like a duplicate. */
+    private void buildEmptyState() {
+        emptyState = new LinearLayout(this);
+        emptyState.setOrientation(LinearLayout.VERTICAL);
+        emptyState.setGravity(Gravity.CENTER);
+        emptyState.setPadding(dp(32), dp(32), dp(32), dp(32));
+        emptyState.setVisibility(View.GONE);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setLayoutParams(new LinearLayout.LayoutParams(dp(72), dp(72)));
+        emptyState.addView(logo);
+        TextView title = label("No file open", 18, "text");
+        title.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        title.setPadding(0, dp(16), 0, 0);
+        title.setGravity(Gravity.CENTER);
+        emptyState.addView(title);
+        TextView sub = label("Create a new file or open one from "
+                + "your folders.", 14, "muted");
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, dp(6), 0, dp(18));
+        emptyState.addView(sub);
+        Button newButton = barButton("New file", v -> newUntitled());
+        newButton.setBackground(roundedBg(theme.accent, 12));
+        newButton.setTextColor(theme.onAccent);
+        newButton.setTag("onAccent");
+        newButton.setPadding(dp(22), dp(10), dp(22), dp(10));
+        emptyState.addView(newButton);
+        Button openButton = barButton("Open file",
+                v -> showFileStation());
+        openButton.setPadding(dp(22), dp(10), dp(22), dp(10));
+        emptyState.addView(openButton);
+        editorFrame.addView(emptyState, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     /**
@@ -802,27 +866,47 @@ public class MainActivity extends Activity {
             showFileStation();
         }));
 
+        // Pinned + Recent live inside their own rounded containers and
+        // are capped at 5 rows in the drawer, so many files can never
+        // make the left menu huge. The rest are one tap away in the
+        // full-screen Recent files panel.
         List<String[]> pinned = parseFileList(settings.pinned());
         if (!pinned.isEmpty()) {
             list.addView(drawerHeader("Pinned"));
-            for (String[] entry : pinned) list.addView(fileRow(entry, true));
+            LinearLayout pinnedBox = drawerFileContainer();
+            int shownPinned = 0;
+            for (String[] entry : pinned) {
+                if (shownPinned++ >= 5) break;
+                pinnedBox.addView(fileRow(entry, true));
+            }
+            if (pinned.size() > 5) {
+                pinnedBox.addView(viewAllRow(
+                        "View all pinned (" + pinned.size() + ")"));
+            }
+            list.addView(pinnedBox);
         }
         List<String[]> recent = parseFileList(settings.recent());
         list.addView(drawerHeader("Recent files"));
+        LinearLayout recentBox = drawerFileContainer();
         if (recent.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText("No recent files yet.");
             empty.setTextSize(13);
-            empty.setPadding(dp(12), dp(6), dp(12), dp(6));
+            empty.setPadding(dp(12), dp(10), dp(12), dp(10));
             empty.setTextColor(theme.muted);
-            list.addView(empty);
+            recentBox.addView(empty);
         } else {
             int shown = 0;
             for (String[] entry : recent) {
-                if (shown++ >= 10) break;
-                list.addView(fileRow(entry, isPinned(entry[0])));
+                if (shown++ >= 5) break;
+                recentBox.addView(fileRow(entry, isPinned(entry[0])));
+            }
+            if (recent.size() > 5) {
+                recentBox.addView(viewAllRow(
+                        "View all recent files (" + recent.size() + ")"));
             }
         }
+        list.addView(recentBox);
 
         list.addView(drawerHeader("JustEdit"));
         list.addView(drawerItem(R.drawable.ic_storage, "Storage Manager", v -> {
@@ -854,9 +938,9 @@ public class MainActivity extends Activity {
         try {
             String version = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
-            return version == null ? "0.3.2" : version;
+            return version == null ? "0.3.5" : version;
         } catch (Exception e) {
-            return "0.3.2";
+            return "0.3.5";
         }
     }
 
@@ -1049,35 +1133,148 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    /** Rounded container that groups pinned/recent rows in the drawer. */
+    private LinearLayout drawerFileContainer() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(roundedBg(theme.surface2, 14));
+        box.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMargins(dp(4), dp(2), dp(4), dp(6));
+        box.setLayoutParams(params);
+        return box;
+    }
+
+    private View viewAllRow(String text) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(8), dp(10));
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(13.5f);
+        label.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
+        label.setTextColor(theme.accentText);
+        row.addView(label, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(iconView(R.drawable.ic_chevron_right, "accent", 20,
+                false));
+        row.setOnClickListener(v -> {
+            closeDrawer();
+            showRecentFiles();
+        });
+        pressable(row, 0.98f);
+        return row;
+    }
+
+    /** Full-screen list of every pinned + recent file. */
+    private void showRecentFiles() {
+        openPanel("recent", "Recent files", () -> {
+            clearPanel();
+            List<String[]> pinned = parseFileList(settings.pinned());
+            if (!pinned.isEmpty()) {
+                panelSection("Pinned");
+                LinearLayout card = panelCard();
+                for (String[] entry : pinned) {
+                    card.addView(fileRow(entry, true));
+                }
+            }
+            List<String[]> recent = parseFileList(settings.recent());
+            panelSection("Recent files");
+            LinearLayout card = panelCard();
+            if (recent.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText("No recent files yet. Files you open "
+                        + "or save will appear here.");
+                empty.setTextSize(13.5f);
+                empty.setTextColor(theme.muted);
+                empty.setPadding(dp(12), dp(12), dp(12), dp(12));
+                card.addView(empty);
+            } else {
+                for (String[] entry : recent) {
+                    card.addView(fileRow(entry, isPinned(entry[0])));
+                }
+            }
+            if (!recent.isEmpty()) {
+                panelSection("Manage");
+                LinearLayout manage = panelCard();
+                panelActionRow(manage, R.drawable.ic_trash,
+                        "Clear recent files",
+                        "Pinned files are kept", null, v ->
+                        confirmClear("Clear recent files?",
+                                "The recent list will be emptied. "
+                                        + "Your files are not deleted.",
+                                () -> {
+                                    settings.setRecent("");
+                                    refreshFileLists();
+                                }));
+            }
+        });
+    }
+
+    private void refreshFileLists() {
+        if (drawer != null && drawer.getVisibility() == View.VISIBLE) {
+            rebuildDrawer();
+        }
+        if ("recent".equals(currentPanel) && panelRebuilder != null) {
+            panelRebuilder.run();
+        }
+    }
+
+    /**
+     * One pinned/recent row inside its container: file icon, name,
+     * language line, pin marker when pinned, and a horizontal
+     * three-dots (•••) button for Open / Pin / Remove.
+     */
     private View fileRow(String[] entry, boolean pinned) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(8), dp(4), dp(8));
-        row.addView(iconView(fileIconFor(entry[1]), "muted", 20, false));
+        row.setPadding(dp(10), dp(7), dp(2), dp(7));
+        row.addView(iconView(fileIconFor(entry[1]), "accent", 22, false));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, dp(4), 0);
         TextView name = new TextView(this);
         name.setText(entry[1]);
         name.setTextSize(14);
+        name.setTypeface(Typeface.create("sans-serif-medium",
+                Typeface.NORMAL));
         name.setTextColor(theme.text);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        name.setPadding(dp(12), 0, 0, 0);
-        row.addView(name, new LinearLayout.LayoutParams(
+        texts.addView(name);
+        TextView sub = new TextView(this);
+        sub.setText(Languages.detect(entry[1], "").name
+                + (pinned ? "  \u00B7  Pinned" : ""));
+        sub.setTextSize(11.5f);
+        sub.setTextColor(theme.muted);
+        sub.setSingleLine(true);
+        texts.addView(sub);
+        row.addView(texts, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        ImageButton pin = iconButton(R.drawable.ic_pin,
-                pinned ? "Unpin" : "Pin", pinned ? "accent" : "muted", v -> {
-                    togglePin(entry[0], entry[1]);
-                    rebuildDrawer();
-                }, false);
-        row.addView(pin);
+        if (pinned) {
+            row.addView(iconView(R.drawable.ic_pin, "accent", 16, false));
+        }
+        ImageButton more = iconButton(R.drawable.ic_more,
+                "More actions for " + entry[1], "muted",
+                v -> showFileListActions(entry, v), false);
+        more.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        more.setPadding(dp(8), dp(8), dp(8), dp(8));
+        row.addView(more);
         row.setOnClickListener(v -> {
             closeDrawer();
+            if (currentPanel != null) closePanel();
             openUri(Uri.parse(entry[0]), true);
         });
         row.setOnLongClickListener(v -> {
-            showFileListActions(entry);
+            showFileListActions(entry, row);
             return true;
         });
+        pressable(row, 0.98f);
         return row;
     }
 
@@ -1087,24 +1284,43 @@ public class MainActivity extends Activity {
                 ? R.drawable.ic_file : R.drawable.ic_file_code;
     }
 
-    private void showFileListActions(String[] entry) {
+    private void showFileListActions(String[] entry, View anchor) {
         boolean pinned = isPinned(entry[0]);
+        boolean inRecent = false;
+        for (String[] e : parseFileList(settings.recent())) {
+            if (e[0].equals(entry[0])) inRecent = true;
+        }
         List<MenuEntry> items = new ArrayList<>();
         items.add(MenuEntry.item(R.drawable.ic_folder_open, "Open", () -> {
             closeDrawer();
+            if (currentPanel != null) closePanel();
             openUri(Uri.parse(entry[0]), true);
         }));
         items.add(MenuEntry.item(R.drawable.ic_pin,
                 pinned ? "Unpin" : "Pin", () -> {
                     togglePin(entry[0], entry[1]);
-                    rebuildDrawer();
+                    refreshFileLists();
                 }));
-        items.add(MenuEntry.item(R.drawable.ic_close, "Remove from recent",
+        if (inRecent) {
+            items.add(MenuEntry.item(R.drawable.ic_close,
+                    "Remove from recent", () -> {
+                        removeFromList(true, entry[0]);
+                        refreshFileLists();
+                    }));
+        }
+        if (pinned) {
+            items.add(MenuEntry.item(R.drawable.ic_close,
+                    "Remove from pinned", () -> {
+                        removeFromList(false, entry[0]);
+                        refreshFileLists();
+                    }));
+        }
+        items.add(MenuEntry.item(R.drawable.ic_copy, "Copy location",
                 () -> {
-                    removeFromList(true, entry[0]);
-                    rebuildDrawer();
+                    copyToClipboard("File location", entry[0]);
+                    toast("Location copied");
                 }));
-        showAnchoredMenu(drawer, items, true);
+        showAnchoredMenu(anchor, items);
     }
 
     private void openDrawer() {
@@ -1212,6 +1428,14 @@ public class MainActivity extends Activity {
     private Document createDocument(String name, String text, Uri uri,
                                     FileIO.Decoded decoded, String languageId,
                                     boolean dirty, boolean largeMode) {
+        if (uri != null && !name.endsWith(" (hex)")) {
+            for (Document existing : docs) {
+                if (uri.equals(existing.uri) && !existing.hexPreview) {
+                    activate(existing);
+                    return existing;
+                }
+            }
+        }
         if (docs.size() >= MAX_TABS) {
             toast("Tab limit reached (" + MAX_TABS + "). Close a tab first.");
             return null;
@@ -1254,7 +1478,13 @@ public class MainActivity extends Activity {
         CodeEditor editor = doc.editor;
         editor.setTypefaceText(Typeface.MONOSPACE);
         editor.setTextSize(settings.fontSize());
-        editor.setWordwrap(settings.wordWrap() && !doc.largeMode);
+        editor.setTabWidth(4);
+        // No keyboard suggestions/autocorrect: Samsung/Gboard were
+        // auto-inserting spaces while typing code.
+        editor.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        applyWordWrap(doc);
         editor.setLineNumberEnabled(settings.lineNumbers());
         editor.setEditable(!doc.readOnly && !doc.hexPreview);
         applyWhitespaceSetting(editor);
@@ -1285,26 +1515,57 @@ public class MainActivity extends Activity {
     }
 
     private void applyLanguage(Document doc) {
+        // Auto-indent copies leading spaces on Enter - right for code,
+        // wrong for plain text where it looks like spaces appear alone.
+        try {
+            doc.editor.getProps().autoIndent =
+                    !"plain".equals(doc.languageId);
+        } catch (Throwable ignored) {
+        }
         TextMateSetup.apply(doc.editor, Languages.byId(doc.languageId),
                 theme.dark, !doc.largeMode);
+    }
+
+    /**
+     * Word wrap that really fits the screen: antiWordBreaking=false,
+     * so long code/words break at the edge instead of running pahaba
+     * past the screen (the old setWordwrap(true) default kept whole
+     * words unbroken).
+     */
+    private void applyWordWrap(Document doc) {
+        doc.editor.setWordwrap(settings.wordWrap() && !doc.largeMode,
+                false);
     }
 
     private void applySettingsToEditors() {
         for (Document doc : docs) {
             doc.editor.setTextSize(settings.fontSize());
-            doc.editor.setWordwrap(settings.wordWrap() && !doc.largeMode);
+            applyWordWrap(doc);
             doc.editor.setLineNumberEnabled(settings.lineNumbers());
             applyWhitespaceSetting(doc.editor);
         }
     }
 
     private void newUntitled() {
-        String name = "untitled-" + (untitledCounter++) + ".txt";
+        String name;
+        boolean taken;
+        do {
+            name = "untitled-" + (untitledCounter++) + ".txt";
+            taken = false;
+            for (Document doc : docs) {
+                if (name.equals(doc.name)) taken = true;
+            }
+        } while (taken);
         createDocument(name, "", null, null, "plain", false, false);
     }
 
     private void activate(Document doc) {
         active = doc;
+        if (doc == null) {
+            rebuildTabs();
+            updateStatus();
+            return;
+        }
         for (Document other : docs) {
             other.editor.setVisibility(other == doc ? View.VISIBLE : View.GONE);
         }
@@ -1320,6 +1581,11 @@ public class MainActivity extends Activity {
 
     private void rebuildTabs() {
         if (tabStrip == null) return;
+        if (emptyState != null) {
+            emptyState.setVisibility(docs.isEmpty()
+                    ? View.VISIBLE : View.GONE);
+            if (docs.isEmpty()) emptyState.bringToFront();
+        }
         tabStrip.removeAllViews();
         for (Document doc : docs) {
             LinearLayout tab = new LinearLayout(this);
@@ -1372,8 +1638,10 @@ public class MainActivity extends Activity {
     }
 
     private void requestClose(Document doc) {
+        if (doc == null || !docs.contains(doc)) return;
+        if (!closingDocs.add(doc)) return; // double-tap on X: ignore
         if (doc.dirty && !doc.hexPreview) {
-            new AlertDialog.Builder(this)
+            AlertDialog dialog = new AlertDialog.Builder(this)
                     .setTitle("Unsaved changes")
                     .setMessage(doc.name + " has unsaved changes.")
                     .setPositiveButton("Save", (d, w) -> {
@@ -1385,9 +1653,13 @@ public class MainActivity extends Activity {
                             }
                         });
                     })
-                    .setNegativeButton("Discard", (d, w) -> closeDocument(doc))
-                    .setNeutralButton("Cancel", null)
-                    .show();
+                    .setNegativeButton("Discard",
+                            (d, w) -> closeDocument(doc))
+                    .setNeutralButton("Cancel",
+                            (d, w) -> closingDocs.remove(doc))
+                    .create();
+            dialog.setOnCancelListener(d -> closingDocs.remove(doc));
+            dialog.show();
         } else {
             closeDocument(doc);
         }
@@ -1403,9 +1675,14 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
         }
         deleteDraft(doc);
+        closingDocs.remove(doc);
+        if (pendingCloseAfterSave == doc) pendingCloseAfterSave = null;
         if (docs.isEmpty()) {
+            // Last tab closed: show the empty state. Never spawn a
+            // fresh untitled that looks like the closed tab duplicated.
             active = null;
-            newUntitled();
+            rebuildTabs();
+            updateStatus();
         } else if (active == doc) {
             activate(docs.get(Math.min(index, docs.size() - 1)));
         } else {
@@ -1418,7 +1695,8 @@ public class MainActivity extends Activity {
     private void updateStatus() {
         if (subtitleView == null) return;
         if (active == null) {
-            subtitleView.setText("");
+            subtitleView.setText("No file open  \u2022  tap + or Open file");
+            subtitleView.setTextColor(theme.text);
             titleView.setText("JustEdit");
             if (runButton != null) runButton.setVisibility(View.GONE);
             return;
@@ -1451,12 +1729,17 @@ public class MainActivity extends Activity {
                 : active.readOnly ? "Read only"
                 : active.dirty ? "Unsaved" : "Saved";
         subtitleView.setText("Ln " + line + ", Col " + column
-                + "  \u00B7  " + Languages.byId(active.languageId).name
-                + "  \u00B7  " + active.encoding
-                + "  \u00B7  " + active.lineEnding
-                + "  \u00B7  " + state);
+                + "  \u2022  " + Languages.byId(active.languageId).name
+                + "  \u2022  " + active.encoding
+                + "  \u2022  " + active.lineEnding
+                + "  \u2022  " + state);
+        // Always full-strength text on the pill; unsaved turns violet
+        // bold instead of fading to muted.
         subtitleView.setTextColor(active.dirty && !active.hexPreview
-                ? theme.accentText : theme.muted);
+                ? theme.accentText : theme.text);
+        subtitleView.setTypeface(Typeface.create("sans-serif-medium",
+                active.dirty && !active.hexPreview
+                        ? Typeface.BOLD : Typeface.NORMAL));
     }
 
     /** Selection as [startLine, startCol, endLine, endCol], ordered. */
@@ -1872,7 +2155,11 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) {
             if (requestCode == REQ_SAVE_AS) {
+                if (pendingCloseAfterSave != null) {
+                    closingDocs.remove(pendingCloseAfterSave);
+                }
                 pendingCloseAfterSave = null;
+                pendingSaveCallback = null;
                 if (pendingSaveAs != null && pendingSaveAs.uri == null) {
                     pendingSaveAs.uri = pendingSaveAsKeepUri;
                 }
@@ -1994,6 +2281,8 @@ public class MainActivity extends Activity {
     }
 
     private void openUri(Uri uri, boolean addToRecent) {
+        if (uri == null) return;
+        if (pendingOpenUris.contains(uri.toString())) return;
         for (Document doc : docs) {
             if (uri.equals(doc.uri)) {
                 activate(doc);
@@ -2011,6 +2300,7 @@ public class MainActivity extends Activity {
             return;
         }
         pendingOpens++;
+        pendingOpenUris.add(uri.toString());
         showProgress("Opening " + name + "...");
         new Thread(() -> {
             try {
@@ -2022,6 +2312,7 @@ public class MainActivity extends Activity {
                 FileIO.Decoded decoded = FileIO.decode(bytes);
                 runOnUiThread(() -> {
                     hideProgress();
+                    pendingOpenUris.remove(uri.toString());
                     if (decoded.binary) {
                         offerHexPreview(name, uri, bytes);
                         return;
@@ -2041,20 +2332,20 @@ public class MainActivity extends Activity {
                         }
                         updateStatus();
                     }
-                    if (docs.isEmpty() && pendingOpens == 0) newUntitled();
                 });
             } catch (FileIO.TooLargeException e) {
                 // Size was unknown up front; stream it in Huge mode.
                 runOnUiThread(() -> {
                     hideProgress();
                     pendingOpens--;
+                    pendingOpenUris.remove(uri.toString());
                     openHuge(uri, name, -1, addToRecent);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     hideProgress();
                     pendingOpens--;
-                    if (docs.isEmpty() && pendingOpens == 0) newUntitled();
+                    pendingOpenUris.remove(uri.toString());
                     showMessage("Cannot open file",
                             name + "\n\n" + e.getMessage());
                 });
@@ -2083,11 +2374,9 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", (d, w) -> {
                     pendingOpens--;
-                    if (docs.isEmpty() && pendingOpens == 0) newUntitled();
                 })
                 .setOnCancelListener(d -> {
                     pendingOpens--;
-                    if (docs.isEmpty() && pendingOpens == 0) newUntitled();
                 })
                 .show();
     }
@@ -2096,14 +2385,17 @@ public class MainActivity extends Activity {
         if (doc.hexPreview) {
             toast("Hex preview is read-only");
             pendingCloseAfterSave = null;
+            closingDocs.remove(doc);
             return;
         }
         if (doc.readOnly) {
             toast("Read only is on. Turn it off in the tools menu to save.");
             pendingCloseAfterSave = null;
+            closingDocs.remove(doc);
             return;
         }
         if (doc.uri == null) {
+            pendingSaveCallback = onSaved;
             promptSaveAs(doc, null, doc.name);
             return;
         }
@@ -2134,6 +2426,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     hideProgress();
                     pendingCloseAfterSave = null;
+                    closingDocs.remove(doc);
                     new AlertDialog.Builder(this)
                             .setTitle("Save failed")
                             .setMessage(doc.name + "\n\n" + e.getMessage()
@@ -2180,7 +2473,7 @@ public class MainActivity extends Activity {
         FrameLayout wrap = new FrameLayout(this);
         wrap.setPadding(pad, dp(8), pad, 0);
         wrap.addView(input);
-        new AlertDialog.Builder(this)
+        AlertDialog saveDialog = new AlertDialog.Builder(this)
                 .setTitle("Save as")
                 .setMessage("Type the full file name with its extension, "
                         + "for example game.html or main.py. The name is "
@@ -2196,8 +2489,22 @@ public class MainActivity extends Activity {
                     }
                     launchSaveAsPicker(doc, keepUri, name);
                 })
-                .setNegativeButton("Cancel", null)
-                .show();
+                .setNegativeButton("Cancel", (d, w) -> {
+                    pendingSaveCallback = null;
+                    if (pendingCloseAfterSave == doc) {
+                        pendingCloseAfterSave = null;
+                    }
+                    closingDocs.remove(doc);
+                })
+                .create();
+        saveDialog.setOnCancelListener(d -> {
+            pendingSaveCallback = null;
+            if (pendingCloseAfterSave == doc) {
+                pendingCloseAfterSave = null;
+            }
+            closingDocs.remove(doc);
+        });
+        saveDialog.show();
         input.requestFocus();
     }
 
@@ -2220,6 +2527,9 @@ public class MainActivity extends Activity {
             pendingSaveAs = null;
             pendingSaveAsKeepUri = null;
             pendingSaveAsName = null;
+            pendingSaveCallback = null;
+            if (pendingCloseAfterSave == doc) pendingCloseAfterSave = null;
+            closingDocs.remove(doc);
             toast("No file picker available: " + e.getMessage());
         }
     }
@@ -2230,7 +2540,10 @@ public class MainActivity extends Activity {
         doc.languageId = Languages.detect(doc.name, firstLineOf(doc)).id;
         applyLanguage(doc);
         addRecent(uri.toString(), doc.name);
+        Runnable callback = pendingSaveCallback;
+        pendingSaveCallback = null;
         saveDocument(doc, () -> {
+            if (callback != null) callback.run();
             if (pendingCloseAfterSave == doc) {
                 pendingCloseAfterSave = null;
                 closeDocument(doc);
@@ -2993,7 +3306,9 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view,
                     WebResourceRequest request) {
                 String scheme = request.getUrl().getScheme();
-                if ("http".equals(scheme) || "https".equals(scheme)
+                if ("justedit.local".equals(request.getUrl().getHost())
+                        || "file".equals(scheme)
+                        || "http".equals(scheme) || "https".equals(scheme)
                         || "data".equals(scheme) || "about".equals(scheme)
                         || "blob".equals(scheme)) {
                     return false; // stay in the preview
@@ -3010,7 +3325,20 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(
                     WebView view, WebResourceRequest request) {
-                String scheme = request.getUrl().getScheme();
+                Uri url = request.getUrl();
+                String scheme = url.getScheme();
+                // Same-folder resources (style.css, app.js, images,
+                // fonts, other pages) are served from the HTML file's
+                // own folder through a local origin. Runs on a
+                // background thread, so file IO here is safe.
+                if ("justedit.local".equals(url.getHost())) {
+                    return serveSiblingResource(url.getPath(),
+                            request.getMethod());
+                }
+                if ("file".equals(scheme)) {
+                    return serveSiblingResource(url.getPath(),
+                            request.getMethod());
+                }
                 if ("http".equals(scheme) || "https".equals(scheme)) {
                     String method = request.getMethod();
                     String url = request.getUrl().toString();
@@ -3767,6 +4095,326 @@ public class MainActivity extends Activity {
         return script + html;
     }
 
+
+    // ------------------------------------------------------------------
+    // Same-folder resources for HTML Run: index.html + style.css +
+    // app.js + images in one folder just work, including subfolders
+    // (css/style.css), parent references (../shared.css), ES modules,
+    // fonts and linked pages. Sources, in order: an open tab with
+    // that name (unsaved text wins), the granted File Station tree,
+    // the document provider path, and a real file:// path.
+    // ------------------------------------------------------------------
+
+    private WebResourceResponse serveSiblingResource(String rawPath,
+                                                     String method) {
+        String rel = normalizeRelativePath(rawPath);
+        if (rel == null || rel.isEmpty() || rel.endsWith("/")) {
+            return siblingNotFound(rawPath, method);
+        }
+        byte[] bytes = readSiblingBytes(rel);
+        if (bytes == null) return siblingNotFound(rel, method);
+        String mime = mimeForPreview(rel);
+        if ("text/html".equals(mime)) {
+            String html = new String(bytes, StandardCharsets.UTF_8);
+            bytes = injectDevHook(html).getBytes(StandardCharsets.UTF_8);
+        }
+        runOnUiThread(() -> recordNetwork(method,
+                "https://justedit.local/" + rel, "200", "folder"));
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Access-Control-Allow-Origin", "*");
+        headers.put("Cache-Control", "no-store");
+        String encoding = mime.startsWith("text/")
+                || mime.contains("javascript") || mime.contains("json")
+                || mime.contains("xml") ? "UTF-8" : null;
+        return new WebResourceResponse(mime, encoding, 200, "OK",
+                headers, new ByteArrayInputStream(bytes));
+    }
+
+    private WebResourceResponse siblingNotFound(String path,
+                                                String method) {
+        String shown = path == null ? "" : path;
+        runOnUiThread(() -> {
+            recordNetwork(method, "https://justedit.local/" + shown,
+                    "404", "folder");
+            addConsole("warning", "Not found in this folder: " + shown
+                    + " - keep it beside the HTML file, or open it "
+                    + "from File Station so JustEdit can read the folder");
+        });
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Access-Control-Allow-Origin", "*");
+        return new WebResourceResponse("text/plain", "UTF-8", 404,
+                "Not Found", headers, new ByteArrayInputStream(
+                ("Not found: " + shown)
+                        .getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** Decode + normalize a request path, keeping leading ../ steps. */
+    private String normalizeRelativePath(String rawPath) {
+        if (rawPath == null) return null;
+        String path = rawPath;
+        try {
+            path = URLDecoder.decode(path, "UTF-8");
+        } catch (Exception ignored) {
+        }
+        // file:// absolute paths arrive whole; keep only the part
+        // after the preview folder when it matches, else basename
+        // resolution below still finds same-folder files.
+        Document doc = previewDoc;
+        if (doc != null && doc.uri != null
+                && "file".equals(doc.uri.getScheme())
+                && doc.uri.getPath() != null) {
+            String folder = doc.uri.getPath();
+            int slash = folder.lastIndexOf('/');
+            if (slash > 0) {
+                String prefix = folder.substring(0, slash + 1);
+                if (path.startsWith(prefix)) {
+                    path = path.substring(prefix.length());
+                }
+            }
+        }
+        while (path.startsWith("/")) path = path.substring(1);
+        List<String> stack = new ArrayList<>();
+        int parents = 0;
+        for (String part : path.split("/")) {
+            if (part.isEmpty() || ".".equals(part)) continue;
+            if ("..".equals(part)) {
+                if (!stack.isEmpty()) stack.remove(stack.size() - 1);
+                else parents++;
+            } else {
+                stack.add(part);
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parents; i++) out.append("../");
+        for (int i = 0; i < stack.size(); i++) {
+            if (i > 0) out.append('/');
+            out.append(stack.get(i));
+        }
+        return out.toString();
+    }
+
+    private byte[] readSiblingBytes(String rel) {
+        // 1) Open tab with this name: unsaved CSS/JS/HTML wins.
+        String baseName = rel.substring(rel.lastIndexOf('/') + 1);
+        Document fallbackTab = null;
+        for (Document doc : new ArrayList<>(docs)) {
+            if (doc.hexPreview || !baseName.equals(doc.name)) continue;
+            if (sameFolder(doc, previewDoc)) {
+                return doc.editor.getText().toString()
+                        .getBytes(StandardCharsets.UTF_8);
+            }
+            if (fallbackTab == null && !rel.contains("/")) {
+                fallbackTab = doc;
+            }
+        }
+        if (fallbackTab != null) {
+            return fallbackTab.editor.getText().toString()
+                    .getBytes(StandardCharsets.UTF_8);
+        }
+
+        Document doc = previewDoc;
+        if (doc == null || doc.uri == null) return null;
+        Uri uri = doc.uri;
+
+        // 2) Real file path.
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            File folder = new File(uri.getPath()).getParentFile();
+            if (folder != null) {
+                File target = new File(folder, rel);
+                byte[] bytes = readFileBytes(target);
+                if (bytes != null) return bytes;
+            }
+            return null;
+        }
+        if (!"content".equals(uri.getScheme())) return null;
+
+        // 3) SAF document/tree: derive the sibling document id from
+        // the HTML file's folder, then try path-like ids first and a
+        // children scan for opaque provider ids.
+        try {
+            String docId = DocumentsContract.getDocumentId(uri);
+            String parentId = parentDocumentId(docId);
+            if (parentId == null) return null;
+            String targetId = joinDocumentId(parentId, rel);
+            Uri treeUri = DocumentsContract.isTreeUri(uri) ? uri
+                    : storageTreeUri();
+            List<Uri> candidates = new ArrayList<>();
+            if (treeUri != null && DocumentsContract.isTreeUri(treeUri)) {
+                candidates.add(DocumentsContract
+                        .buildDocumentUriUsingTree(treeUri, targetId));
+            }
+            candidates.add(DocumentsContract.buildDocumentUri(
+                    uri.getAuthority(), targetId));
+            for (Uri candidate : candidates) {
+                byte[] bytes = readUriBytes(candidate);
+                if (bytes != null) return bytes;
+            }
+            if (treeUri != null && DocumentsContract.isTreeUri(treeUri)) {
+                Uri found = findInTree(treeUri, parentId, rel);
+                if (found != null) return readUriBytes(found);
+            }
+        } catch (Throwable ignored) {
+            // Provider refused: 404 with a clear console message.
+        }
+        return null;
+    }
+
+    private boolean sameFolder(Document a, Document b) {
+        if (a == null || b == null) return false;
+        if (a == b) return true;
+        if (a.uri == null || b.uri == null) return false;
+        try {
+            if ("file".equals(a.uri.getScheme())
+                    && "file".equals(b.uri.getScheme())) {
+                String pa = a.uri.getPath();
+                String pb = b.uri.getPath();
+                if (pa == null || pb == null) return false;
+                int sa = pa.lastIndexOf('/');
+                int sb = pb.lastIndexOf('/');
+                return sa > 0 && sb > 0
+                        && pa.substring(0, sa).equals(pb.substring(0, sb));
+            }
+            String ida = DocumentsContract.getDocumentId(a.uri);
+            String idb = DocumentsContract.getDocumentId(b.uri);
+            String parentA = parentDocumentId(ida);
+            return parentA != null && parentA.equals(
+                    parentDocumentId(idb));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private String parentDocumentId(String docId) {
+        if (docId == null) return null;
+        int slash = docId.lastIndexOf('/');
+        if (slash < 0) return null;
+        // Keep "primary:" style roots intact: primary:site/index.html
+        // -> primary:site ; primary:index.html -> primary:
+        return docId.substring(0, slash);
+    }
+
+    private String joinDocumentId(String parentId, String rel) {
+        String base = parentId;
+        String path = rel;
+        while (path.startsWith("../")) {
+            path = path.substring(3);
+            int slash = base.lastIndexOf('/');
+            if (slash >= 0) base = base.substring(0, slash);
+            else if (base.contains(":")) {
+                base = base.substring(0, base.indexOf(':') + 1);
+            }
+        }
+        if (base.endsWith(":")) return base + path;
+        return base + "/" + path;
+    }
+
+    /** Walk folder children by name (opaque provider document ids). */
+    private Uri findInTree(Uri treeUri, String parentId, String rel) {
+        String[] parts = rel.split("/");
+        String currentId = parentId;
+        for (int depth = 0; depth < parts.length; depth++) {
+            String wanted = parts[depth];
+            if ("..".equals(wanted)) {
+                String up = parentDocumentId(currentId);
+                if (up == null) return null;
+                currentId = up;
+                continue;
+            }
+            Uri children = DocumentsContract
+                    .buildChildDocumentsUriUsingTree(treeUri, currentId);
+            String foundId = null;
+            try (Cursor cursor = getContentResolver().query(children,
+                    new String[]{
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null)) {
+                if (cursor == null) return null;
+                while (cursor.moveToNext()) {
+                    String name = cursor.getString(1);
+                    if (name != null && name.equalsIgnoreCase(wanted)) {
+                        foundId = cursor.getString(0);
+                        break;
+                    }
+                }
+            } catch (Throwable t) {
+                return null;
+            }
+            if (foundId == null) return null;
+            currentId = foundId;
+        }
+        return DocumentsContract.buildDocumentUriUsingTree(
+                treeUri, currentId);
+    }
+
+    private byte[] readUriBytes(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return null;
+            return readCapped(in);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private byte[] readFileBytes(File file) {
+        try {
+            if (!file.isFile()) return null;
+            try (InputStream in = new FileInputStream(file)) {
+                return readCapped(in);
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private byte[] readCapped(InputStream in) throws java.io.IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[65536];
+        int read;
+        long total = 0;
+        while ((read = in.read(buffer)) > 0) {
+            total += read;
+            if (total > 64L * 1024 * 1024) return null;
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    private String mimeForPreview(String rel) {
+        String lower = rel.toLowerCase(Locale.US);
+        int dot = lower.lastIndexOf('.');
+        String ext = dot >= 0 ? lower.substring(dot + 1) : "";
+        switch (ext) {
+            case "html": case "htm": case "xhtml": return "text/html";
+            case "css": return "text/css";
+            case "js": case "mjs": return "text/javascript";
+            case "json": case "map": return "application/json";
+            case "svg": return "image/svg+xml";
+            case "xml": return "application/xml";
+            case "png": return "image/png";
+            case "jpg": case "jpeg": return "image/jpeg";
+            case "gif": return "image/gif";
+            case "webp": return "image/webp";
+            case "avif": return "image/avif";
+            case "ico": return "image/x-icon";
+            case "bmp": return "image/bmp";
+            case "woff": return "font/woff";
+            case "woff2": return "font/woff2";
+            case "ttf": return "font/ttf";
+            case "otf": return "font/otf";
+            case "mp3": return "audio/mpeg";
+            case "wav": return "audio/wav";
+            case "ogg": return "audio/ogg";
+            case "mp4": return "video/mp4";
+            case "webm": return "video/webm";
+            case "pdf": return "application/pdf";
+            case "txt": case "md": return "text/plain";
+            case "wasm": return "application/wasm";
+            default:
+                String mime = FileIO.mimeForName(rel);
+                return mime == null ? "application/octet-stream" : mime;
+        }
+    }
+
     /** (Re)run the current editor content, saved or not. */
     private void loadHtmlPreview() {
         if (!isHtml(active) || previewWeb == null) return;
@@ -3778,18 +4426,15 @@ public class MainActivity extends Activity {
             return;
         }
         resetDevTools();
+        previewDoc = active;
         addConsole("info", "Running " + active.name);
-        // Best-effort base for relative resources when the file has a
-        // real file:// path; SAF content:// files have no usable base,
-        // so inline and online (https) resources are the reliable path.
-        String base = null;
-        if (active.uri != null && "file".equals(active.uri.getScheme())) {
-            String path = active.uri.getPath();
-            int slash = path == null ? -1 : path.lastIndexOf('/');
-            if (slash > 0) base = "file://" + path.substring(0, slash + 1);
-        }
-        previewWeb.loadDataWithBaseURL(base, injectDevHook(html),
-                "text/html", "UTF-8", null);
+        // Local origin rooted at the HTML file's folder: relative
+        // CSS/JS/images/fonts/pages resolve to justedit.local and
+        // shouldInterceptRequest serves them from that same folder
+        // (granted tree, document provider, file path, or an open
+        // tab's unsaved text). Online CDN resources still load.
+        previewWeb.loadDataWithBaseURL("https://justedit.local/",
+                injectDevHook(html), "text/html", "UTF-8", null);
     }
 
     private void closeHtmlPreview() {
@@ -4112,7 +4757,8 @@ public class MainActivity extends Activity {
                         fontValue.setText((int) settings.fontSize() + "sp");
                     }, false));
             panelSwitchRow(editor, R.drawable.ic_wrap, "Word wrap",
-                    "Wrap long lines to the screen", settings.wordWrap(),
+                    "Wrap long lines to fit the screen width",
+                    settings.wordWrap(),
                     value -> {
                         settings.setWordWrap(value);
                         applySettingsToEditors();
@@ -4252,7 +4898,11 @@ public class MainActivity extends Activity {
                             + "Ctrl+Z undo, Ctrl+Y redo, Ctrl+R run HTML.");
             panelInfoRow(editing, R.drawable.ic_devtools, "HTML Run & DevTools",
                     "HTML files show a violet Run button in the bottom "
-                            + "bar. The preview has a floating wrench "
+                            + "bar. CSS, JavaScript, images and other "
+                            + "files in the same folder (including "
+                            + "subfolders) load automatically, and an "
+                            + "open tab's unsaved text wins. The preview "
+                            + "has a floating wrench "
                             + "button (draggable, red badge counts JS "
                             + "errors) opening Console, Elements, Network, "
                             + "Resources and Info - with live console "
@@ -5237,6 +5887,7 @@ public class MainActivity extends Activity {
                 (dir, name) -> name.endsWith(".meta"));
         if (metas == null || metas.length == 0) return;
         Arrays.sort(metas, (a, b) -> a.getName().compareTo(b.getName()));
+        Set<String> seenDrafts = new LinkedHashSet<>();
         for (File metaFile : metas) {
             try {
                 Properties meta = new Properties();
@@ -5258,6 +5909,17 @@ public class MainActivity extends Activity {
                 decoded.lineEnding = meta.getProperty("lineEnding", "LF");
                 String uriText = meta.getProperty("uri", "");
                 String name = meta.getProperty("name", "untitled.txt");
+                String draftKey = name + "\n" + uriText + "\n"
+                        + text.hashCode() + ":" + text.length();
+                if (!seenDrafts.add(draftKey)) {
+                    // Exact duplicate draft (same name, file and text):
+                    // keep one tab, delete the extra draft files.
+                    //noinspection ResultOfMethodCallIgnored
+                    metaFile.delete();
+                    //noinspection ResultOfMethodCallIgnored
+                    textFile.delete();
+                    continue;
+                }
                 int draftId = -1;
                 try {
                     draftId = Integer.parseInt(
