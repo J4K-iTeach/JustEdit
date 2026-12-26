@@ -6,13 +6,13 @@
 
 ### Just edit. Fast, accurate, full-featured code editing for Android.
 
-[![Version](https://img.shields.io/badge/version-V0.3.4-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
+[![Version](https://img.shields.io/badge/version-V0.3.5-7C3AED)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-14102E)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![APK size](https://img.shields.io/badge/APK-~3%20MB-22D3EE)](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)
 [![License](https://img.shields.io/badge/license-MIT-7C3AED)](LICENSE)
 [![Offline](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20trackers%20%C2%B7%20offline-14102E)](PRIVACY.md)
 
-**[⬇ Download JustEdit V0.3.4](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
+**[⬇ Download JustEdit V0.3.5](https://github.com/J4K-iTeach/JustEdit/releases/tag/justedit-latest)**
 
 </div>
 
@@ -32,7 +32,7 @@ and cyan `#22D3EE` accents.
 
 | | |
 |---|---|
-| **Version** | V0.3.4 |
+| **Version** | V0.3.5 |
 | **Package** | `com.j4k.justedit` |
 | **Requires** | Android 8.0 (API 26) or higher |
 | **APK** | One universal APK, about 3 MB |
@@ -45,14 +45,19 @@ and cyan `#22D3EE` accents.
 3. Install it on your phone. Updates install over previous
    permanently signed versions.
 
-> V0.3.4 is a **permanently signed full release** and installs over
+> V0.3.5 is a **permanently signed full release** and installs over
 > V0.2.0 and later. Coming from V0.1.x, uninstall the previous
 > version once first; every later update installs over.
 
 ## Features
 
 - Multiple tabs (up to 12); unsaved tabs show violet bold text and
-  everything restores silently, exactly as left
+  everything restores silently, exactly as left. Closing the last
+  tab shows a clean empty state instead of spawning a duplicate
+  untitled tab, and the same file never opens twice
+- Word wrap that fits the screen (long code breaks at the edge),
+  no keyboard auto-space/autocorrect while typing, and a readable
+  status pill: `Ln 10, Col 21 • Plain Text • UTF-8 • LF • Saved`
 - Syntax highlighting for 26 languages (Python, JavaScript, TypeScript,
   HTML, CSS, JSON, Java, Kotlin, PHP, C, C++, C#, Go, Rust, Shell,
   Markdown, XML, YAML, SQL, Ruby, Swift, Dart, Lua, INI/Env, Dockerfile,
@@ -62,7 +67,10 @@ and cyan `#22D3EE` accents.
 - **HTML Run + DevTools**: open a `.html` file (or pick HTML
   syntax) and a violet Run button appears in the bottom bar; tap it
   for a full-screen live preview of your current code, unsaved
-  changes included, JavaScript on. Hidden for every other
+  changes included, JavaScript on. CSS, JavaScript, images, fonts
+  and linked pages **in the same folder** (including subfolders
+  like `css/style.css`) load automatically, and an open tab's
+  unsaved text wins over the file on disk. Hidden for every other
   language. The preview has a draggable floating wrench button
   opening a DevTools panel - Console (live log/warning/error
   capture, filters, copy, `>` JavaScript prompt), Elements (DOM
@@ -77,7 +85,9 @@ and cyan `#22D3EE` accents.
   view-toggle checkmarks, physical-keyboard shortcuts (Ctrl+S/O/N/F/Z/Y/R)
 - File Station: built-in file browser for a user-granted storage folder
   (breadcrumb, in-folder search, pin, rename, delete, new file/folder),
-  with recent/pinned files and the system picker as fallback
+  with recent/pinned files in rounded containers in the left menu
+  (capped at 5 rows with a View all panel, horizontal ••• actions
+  per file) and the system picker as fallback
 - Full-screen Settings, About, Help, Storage Manager, and Properties
   panels with premium Material Symbols Rounded icons by Google
   (Apache License 2.0, weight 500)
