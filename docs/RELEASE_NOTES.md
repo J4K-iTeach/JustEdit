@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/J4K-iTeach/JustEdit/main/docs/justedit-logo.svg" width="120" alt="JustEdit Code Slash logo"></p>
 
-## JustEdit V0.3.5 — Just edit. Fast, accurate, full-featured.
+## JustEdit V0.3.6 — Just edit. Fast, accurate, full-featured.
 
 A lightweight code editor for Android with 26-language syntax
 highlighting, multiple tabs, a built-in File Station, regex search
@@ -17,6 +17,9 @@ works fully offline. **Powered by J4K iTeach, Inc.**
 
 ### What's new
 
+- **Clean status line**: the container around the line/column
+  status is removed. Under the file name you now see only
+  `Ln 1, Col 1 • Plain Text` — simple and hindi magulo
 - **Same-folder HTML projects just run**: when `index.html`,
   `style.css`, `app.js`, images or fonts live in one folder,
   tapping Run now loads them all automatically — including
@@ -35,9 +38,6 @@ works fully offline. **Powered by J4K iTeach, Inc.**
   instead of running pahaba past it, keyboard suggestions and
   auto-space are off while typing code, auto-indent no longer adds
   leading spaces in plain text, and tab width is a steady 4
-- **Readable status pill**: `Ln 10, Col 21 • Plain Text • UTF-8 •
-  LF • Saved` is now full-strength text on a rounded pill under the
-  file name — unsaved turns violet bold instead of fading away
 - **Recent files container**: pinned and recent files sit inside
   rounded containers in the left menu, capped at 5 rows each so
   the menu never grows huge, with "View all" opening a full-screen
