@@ -109,7 +109,7 @@ _version_match = re.search(r'versionName = "(\d+\.\d+\.\d+)"', gradle)
 check(_version_match is not None, "versionName is a release version")
 APP_VERSION = _version_match.group(1) if _version_match else ""
 _code_match = re.search(r"versionCode = (\d+)", gradle)
-check(_code_match is not None and int(_code_match.group(1)) >= 9,
+check(_code_match is not None and int(_code_match.group(1)) >= 10,
       "versionCode present and monotonic")
 for needle in ('applicationId = "com.j4k.justedit"',
                "minSdk = 26", "targetSdk = 35",
@@ -284,7 +284,7 @@ for needle, label in (
         ("ic_more", "recent rows use horizontal three dots"),
         ("drawerFileContainer", "recent files inside a container"),
         ("View all recent files", "drawer recent capped with view all"),
-        ("Ln ", "status pill line/column")):
+        ("Ln ", "clean status line Ln/Col/language")):
     check(needle in _main, f"MainActivity: {label}")
 check("newUntitled();\n        } else if (active == doc)" not in _main,
       "closing last tab does not spawn a duplicate untitled")
