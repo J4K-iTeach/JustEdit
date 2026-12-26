@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/J4K-iTeach/JustEdit/main/docs/justedit-logo.svg" width="120" alt="JustEdit Code Slash logo"></p>
 
-## JustEdit V0.3.4 — Just edit. Fast, accurate, full-featured.
+## JustEdit V0.3.5 — Just edit. Fast, accurate, full-featured.
 
 A lightweight code editor for Android with 26-language syntax
 highlighting, multiple tabs, a built-in File Station, regex search
@@ -17,50 +17,46 @@ works fully offline. **Powered by J4K iTeach, Inc.**
 
 ### What's new
 
-- **Save keeps your exact extension**: saving an untitled file now
-  asks for the full file name first (for example `game.html` or
-  `main.py`), then opens the location picker with that exact name.
-  No more `game.html.txt` - previously the system picker was
-  launched as plain text, so the storage provider appended `.txt`
-  after whatever extension you typed. The same protection applies
-  to Save As and to New File in File Station, including a rename
-  safety net if a provider still appends an extension. Because the
-  saved name is now really `.html`, the language switches to HTML
-  and the violet Run button appears in the bottom bar
-- **HTML DevTools, like a real browser**: the preview now has a
-  **Preview** header with the file path, a loading progress bar,
-  preview dark-mode toggle, open-in-browser for web pages, and a
-  draggable floating wrench button (bottom right, with a red error
-  badge) that slides up a DevTools panel - **Console** (live
-  `console.log`/warning/error capture, JS error reporting,
-  All/Info/Warning/Error filters, clear, copy, and a `>` prompt to
-  run JavaScript expressions in the page), **Elements** (DOM tree
-  snapshot), **Network** (every online request with method, status
-  and timing, including fetch/XHR), **Resources** (loaded files
-  with type and timing), and **Info** (title, URL, viewport,
-  element/script/image counts). Everything stays on-device
-- **Normal animations everywhere, no LITE feel**: every icon
-  button, symbol chip, menu row and tab now presses with a smooth
-  scale-and-spring, the drawer slides in, panels and the HTML
-  preview fade-slide, menus pop, the Run button springs in when an
-  HTML file becomes active, and the DevTools sheet slides up with
-  its wrench button rotating - all short 140-300 ms motions so the
-  app still feels fast
-- Premium Material Symbols icons (62 fetched from Google Fonts,
-  including the new DevTools wrench) and the
-  hidden-until-a-new-release update download button remain
+- **Same-folder HTML projects just run**: when `index.html`,
+  `style.css`, `app.js`, images or fonts live in one folder,
+  tapping Run now loads them all automatically — including
+  subfolders (`css/style.css`, `js/app.js`), parent references
+  (`../shared.css`), ES modules, and linked pages. If the CSS or
+  JS file is open in another tab, its unsaved text is used, so you
+  can tweak and re-run without saving. Works from File Station
+  folders, the system picker, and real file paths; a missing file
+  shows a clear DevTools console warning instead of failing silently
+- **Tab close fixed**: tapping X on the last tab no longer spawns a
+  replacement untitled tab that looked like a duplicate — you get a
+  clean "No file open" screen with New file / Open file. Double-
+  tapping X is ignored, the same file never opens in two tabs, and
+  exact duplicate drafts are cleaned up on restore
+- **Word wrap fixed**: wrapped lines now break at the screen edge
+  instead of running pahaba past it, keyboard suggestions and
+  auto-space are off while typing code, auto-indent no longer adds
+  leading spaces in plain text, and tab width is a steady 4
+- **Readable status pill**: `Ln 10, Col 21 • Plain Text • UTF-8 •
+  LF • Saved` is now full-strength text on a rounded pill under the
+  file name — unsaved turns violet bold instead of fading away
+- **Recent files container**: pinned and recent files sit inside
+  rounded containers in the left menu, capped at 5 rows each so
+  the menu never grows huge, with "View all" opening a full-screen
+  list. Every row has a horizontal ••• button for Open, Pin/Unpin,
+  Remove, and Copy location, plus Clear recent files in Manage
 
 ### Editor highlights
 
 - Syntax highlighting for 26 languages, manual syntax selection,
   and shebang detection
+- HTML Run with DevTools (Console, Elements, Network, Resources,
+  Info), floating wrench button, and preview dark mode
 - Search and replace with case-sensitive and regex options
 - Encoding, BOM, and LF/CRLF line endings detected on open and
   preserved on save — your file is never silently rewritten
 - Binary files open read-only as hex, never edited as text
-- Tools: go to line, format JSON, sort/dedupe/trim lines, insert
-  color and date/time, statistics, and more
-- Light, dark, and follow-system themes with identical layout
+- Exact-extension Save As (`game.html` stays `game.html`), smooth
+  normal animations, premium Material Symbols icons, and the
+  hidden-until-a-new-release update download button
 
 ### Notes
 
@@ -69,7 +65,8 @@ works fully offline. **Powered by J4K iTeach, Inc.**
   Huge mode is read-only; editing huge files is planned later
 - Network use is only the optional update check (turn it off
   anytime in Settings → Updates) and online resources an HTML
-  page loads when you tap Run
+  page loads when you tap Run. Same-folder resources are served
+  locally on your device
 - Permanently signed with the JustEdit release key; the keystore is
   kept private and is never committed to this repository
 - Source, issues, and documentation:
