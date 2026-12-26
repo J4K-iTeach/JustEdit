@@ -559,21 +559,13 @@ public class MainActivity extends Activity {
                 Typeface.NORMAL));
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        // Status pill: readable at a glance, never faint tiny text.
-        subtitleView = label("", 12.5f, "chip");
+        // Clean status line, no container: Ln, Col and language only.
+        subtitleView = label("", 12f, "muted");
         subtitleView.setSingleLine(true);
         subtitleView.setEllipsize(TextUtils.TruncateAt.END);
         subtitleView.setTypeface(Typeface.create("sans-serif-medium",
                 Typeface.NORMAL));
-        subtitleView.setTextColor(theme.text);
-        subtitleView.setBackground(roundedBg(theme.surface2, 8));
-        subtitleView.setPadding(dp(8), dp(2), dp(8), dp(2));
-        LinearLayout.LayoutParams subtitleParams =
-                new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-        subtitleParams.setMargins(0, dp(2), 0, 0);
-        subtitleView.setLayoutParams(subtitleParams);
+        subtitleView.setTextColor(theme.muted);
         titleColumn.addView(titleView);
         titleColumn.addView(subtitleView);
         topBar.addView(titleColumn, new LinearLayout.LayoutParams(
@@ -585,7 +577,7 @@ public class MainActivity extends Activity {
         topBar.addView(iconButton(R.drawable.ic_dots, "Tools", "text",
                 v -> showToolsMenu(v)));
         main.addView(topBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(60)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
 
         // Tabs row.
         HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
@@ -938,9 +930,9 @@ public class MainActivity extends Activity {
         try {
             String version = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
-            return version == null ? "0.3.5" : version;
+            return version == null ? "0.3.6" : version;
         } catch (Exception e) {
-            return "0.3.5";
+            return "0.3.6";
         }
     }
 
@@ -1695,8 +1687,8 @@ public class MainActivity extends Activity {
     private void updateStatus() {
         if (subtitleView == null) return;
         if (active == null) {
-            subtitleView.setText("No file open  \u2022  tap + or Open file");
-            subtitleView.setTextColor(theme.text);
+            subtitleView.setText("No file open");
+            subtitleView.setTextColor(theme.muted);
             titleView.setText("JustEdit");
             if (runButton != null) runButton.setVisibility(View.GONE);
             return;
@@ -1725,18 +1717,12 @@ public class MainActivity extends Activity {
             column = pos.column + 1;
         } catch (Throwable ignored) {
         }
-        String state = active.hexPreview ? "Hex preview"
-                : active.readOnly ? "Read only"
-                : active.dirty ? "Unsaved" : "Saved";
+        // Only Ln, Col and language - clean, hindi magulo. Encoding,
+        // line ending and saved state live in Properties / tab color.
         subtitleView.setText("Ln " + line + ", Col " + column
-                + "  \u2022  " + Languages.byId(active.languageId).name
-                + "  \u2022  " + active.encoding
-                + "  \u2022  " + active.lineEnding
-                + "  \u2022  " + state);
-        // Always full-strength text on the pill; unsaved turns violet
-        // bold instead of fading to muted.
+                + "  \u2022  " + Languages.byId(active.languageId).name);
         subtitleView.setTextColor(active.dirty && !active.hexPreview
-                ? theme.accentText : theme.text);
+                ? theme.accentText : theme.muted);
         subtitleView.setTypeface(Typeface.create("sans-serif-medium",
                 active.dirty && !active.hexPreview
                         ? Typeface.BOLD : Typeface.NORMAL));
