@@ -5,7 +5,7 @@
 A lightweight code editor for Android with 26-language syntax
 highlighting, multiple tabs, a built-in File Station, regex search
 and replace, and encoding-safe saving. No ads, no trackers; editing
-works fully offline. **Powered by J4K iTeach, Inc.**
+works fully offline. **Powered by J4K iTeach**
 
 ### Download
 

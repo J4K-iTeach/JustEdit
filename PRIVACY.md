@@ -26,4 +26,4 @@ JustEdit does not collect, transmit, or share any personal data.
 - When you use Share, the content goes to the app you choose in the
   Android share sheet; that app's privacy policy then applies.
 
-Powered by J4K iTeach, Inc.
+Powered by J4K iTeach

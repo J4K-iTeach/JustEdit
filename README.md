@@ -36,7 +36,7 @@ and cyan `#22D3EE` accents.
 | **Package** | `com.j4k.justedit` |
 | **Requires** | Android 8.0 (API 26) or higher |
 | **APK** | One universal APK, about 3 MB |
-| **Powered by** | J4K iTeach, Inc. |
+| **Powered by** | J4K iTeach |
 
 ## Download and install
 

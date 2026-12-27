@@ -834,7 +834,7 @@ public class MainActivity extends Activity {
         name.setTextColor(Color.WHITE);
         headerText.addView(name);
         TextView sub = new TextView(this);
-        sub.setText("V" + appVersion() + "  \u00B7  Powered by J4K iTeach, Inc.");
+        sub.setText("V" + appVersion() + "  \u00B7  Powered by J4K iTeach");
         sub.setTextSize(12);
         sub.setTextColor(Color.rgb(0xC4, 0xB5, 0xFD));
         headerText.addView(sub);
@@ -4954,7 +4954,7 @@ public class MainActivity extends Activity {
             hero.addView(name);
             TextView version = new TextView(this);
             version.setText("V" + appVersion()
-                    + "  \u00B7  Powered by J4K iTeach, Inc.");
+                    + "  \u00B7  Powered by J4K iTeach");
             version.setTextSize(13);
             version.setTextColor(theme.muted);
             hero.addView(version);

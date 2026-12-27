@@ -10,4 +10,4 @@ kind, as described in the MIT License (see `LICENSE`).
 - Third-party components remain under their own licenses; see
   `NOTICE.md`.
 
-Powered by J4K iTeach, Inc.
+Powered by J4K iTeach
